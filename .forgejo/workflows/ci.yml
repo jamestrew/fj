@@ -43,25 +43,27 @@ jobs:
       # project notes; the root readme is read by tests, so it is not one of them).
       # Content skips the Rust steps below and the coverage and live-e2e jobs; this job still reports, so the required
       # `ci / check` keeps its name. Pushes, tags and anything unknown or mixed run everything. A failed or empty
-      # classification runs every step, then fails the job (continue-on-error, an outcome check, a final step).
-      - name: Change classifier tests and content-unread guard
-        run: |
-          set -euo pipefail
-          bash scripts/ci-scope.test.sh
-          bash scripts/ci-scope-fj.test.sh
-          bash scripts/ci-content-unread.sh
-
+      # classification, or a failed classifier self-test, runs every step, then fails the job (continue-on-error, an
+      # outcome check, a final step).
       - name: Classify the change
         id: scope
-        # A failed classification still runs every step below (their conditions check the outcome),
-        # and the last step then fails the job.
+        # The classifier's self-tests and the content-unread guard run in this step, so a broken classifier, a failing
+        # self-test or guard, or a failed classification all still run every step below (their conditions check the
+        # outcome), and the last step then fails the job.
         continue-on-error: true
         env:
           CI_EVENT: ${{ github.event_name }}
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CI_HEAD_SHA: ${{ github.sha }}
         run: |
-          set -uo pipefail
+          set -euo pipefail
+          # The self-tests set their own classifier environment, and must not write this step's outputs.
+          (
+            unset CI_EVENT CI_BASE_SHA CI_HEAD_SHA GITHUB_OUTPUT
+            bash scripts/ci-scope.test.sh
+            bash scripts/ci-scope-fj.test.sh
+            bash scripts/ci-content-unread.sh
+          )
           if [ "$CI_EVENT" = pull_request ] && [ -n "$CI_BASE_SHA" ]; then
             git fetch -q --no-tags --depth=1 origin "$CI_BASE_SHA" || true
           fi

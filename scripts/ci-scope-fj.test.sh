@@ -33,6 +33,13 @@ ifs=$(printf '%s\n' "$after" | grep -c '^        if: ')
   || { echo "FAIL check: $gated of $steps steps after the classifier carry the gate ($ifs conditions)"; fail=1; }
 printf '%s\n' "$after" | grep -A3 -x '      - name: Fail when classification failed' | grep -qxF "$final" \
   || { echo "FAIL check: no final step failing a failed classification"; fail=1; }
+cls=$(awk '/^      - name: Classify the change$/{f=1;next} f&&/^      - /{exit} f' "$ci")
+for t in scripts/ci-scope.test.sh scripts/ci-scope-fj.test.sh scripts/ci-content-unread.sh scripts/ci-scope.sh; do
+  printf '%s\n' "$cls" | grep -qE "^ +bash $t\$" || { echo "FAIL check: $t must run inside the classifier step"; fail=1; }
+done
+printf '%s\n' "$cls" | grep -qx '            unset CI_EVENT CI_BASE_SHA CI_HEAD_SHA GITHUB_OUTPUT' \
+  || { echo "FAIL check: the self-tests must run without the step's CI_* variables and GITHUB_OUTPUT"; fail=1; }
+[ "$(grep -c 'bash scripts/ci-scope.test.sh' "$ci")" = 1 ] || { echo "FAIL check: classifier self-tests must run only in the classifier step"; fail=1; }
 awk '/^      - name: Fail when classification failed$/{f=1;next} f&&/^      - |^  [a-z]/{exit} f' "$ci" | grep -qx '          exit 1' \
   || { echo "FAIL check: the final step does not exit 1"; fail=1; }
 awk '/^      - name: Classify the change$/{f=1;next} f&&/^      - /{exit} f' "$ci" | grep -qx '        continue-on-error: true' \
