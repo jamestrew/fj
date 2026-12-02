@@ -25,19 +25,21 @@ expect "docs plus rust"          full    "$(scope_of docs/jq.md src/main.rs)"
 ci=.forgejo/workflows/ci.yml
 after=$(awk '/^      - name: Classify the change$/{f=1;next} f&&/^  # Intent-precise coverage/{exit} f' "$ci")
 gate="        if: \${{ steps.scope.outcome != 'success' || steps.scope.outputs.scope != 'content' }}"
-final="        if: \${{ always() && (steps.scope.outcome != 'success' || (steps.scope.outputs.scope != 'content' && steps.scope.outputs.scope != 'full')) }}"
+final="        if: \${{ always() && (steps.scope.outcome == 'failure' || (steps.scope.outcome == 'success' && steps.scope.outputs.scope != 'content' && steps.scope.outputs.scope != 'full')) }}"
 steps=$(printf '%s\n' "$after" | grep -c '^      - ')
 gated=$(printf '%s\n' "$after" | grep -cxF "$gate")
 ifs=$(printf '%s\n' "$after" | grep -c '^        if: ')
 [ "$steps" -gt 1 ] && [ "$gated" = $((steps - 1)) ] && [ "$ifs" = "$steps" ] \
   || { echo "FAIL check: $gated of $steps steps after the classifier carry the gate ($ifs conditions)"; fail=1; }
-printf '%s\n' "$after" | grep -A2 -x '      - name: Fail when classification failed' | grep -qxF "$final" \
+printf '%s\n' "$after" | grep -A3 -x '      - name: Fail when classification failed' | grep -qxF "$final" \
   || { echo "FAIL check: no final step failing a failed classification"; fail=1; }
+awk '/^      - name: Fail when classification failed$/{f=1;next} f&&/^      - |^  [a-z]/{exit} f' "$ci" | grep -qx '          exit 1' \
+  || { echo "FAIL check: the final step does not exit 1"; fail=1; }
 awk '/^      - name: Classify the change$/{f=1;next} f&&/^      - /{exit} f' "$ci" | grep -qx '        continue-on-error: true' \
   || { echo "FAIL check: the classifier step does not continue on error"; fail=1; }
 grep -qxF "      scope: \${{ steps.scope.outcome == 'success' && steps.scope.outputs.scope || 'full' }}" "$ci" \
   || { echo "FAIL check: the job's scope output must fall back to full"; fail=1; }
-grep -qxF "      classified: \${{ steps.scope.outcome == 'success' && (steps.scope.outputs.scope == 'content' || steps.scope.outputs.scope == 'full') && 'ok' || 'failed' }}" "$ci" || { echo "FAIL check: the job must export the classifier outcome"; fail=1; }
-[ "$(grep -cxF "    if: \${{ !cancelled() && (needs.check.result == 'success' || needs.check.outputs.classified != 'ok') && needs.check.outputs.scope != 'content' }}" "$ci")" = 2 ] || { echo "FAIL coverage and live-e2e must skip on needs.check.outputs.scope"; fail=1; }
+grep -qxF "      classified: \${{ steps.scope.outcome == 'success' && (steps.scope.outputs.scope == 'content' || steps.scope.outputs.scope == 'full') && 'ok' || (steps.scope.outcome == 'failure' || steps.scope.outcome == 'success') && 'failed' || 'not-run' }}" "$ci" || { echo "FAIL check: the job must export the classifier outcome"; fail=1; }
+[ "$(grep -cxF "    if: \${{ !cancelled() && (needs.check.result == 'success' || needs.check.outputs.classified == 'failed') && needs.check.outputs.scope != 'content' }}" "$ci")" = 2 ] || { echo "FAIL coverage and live-e2e must skip on needs.check.outputs.scope"; fail=1; }
 [ "$fail" = 0 ] && echo "ci-scope-fj: all tests passed"
 exit $fail

@@ -18,8 +18,9 @@ jobs:
     outputs:
       # 'full' unless the classifier succeeded, so a failed classification never skips coverage or live-e2e by itself.
       scope: ${{ steps.scope.outcome == 'success' && steps.scope.outputs.scope || 'full' }}
-      # 'ok' only for a successful classifier with a valid scope; coverage and live-e2e still run after a `check` failure otherwise.
-      classified: ${{ steps.scope.outcome == 'success' && (steps.scope.outputs.scope == 'content' || steps.scope.outputs.scope == 'full') && 'ok' || 'failed' }}
+      # 'ok': the classifier gave a valid scope. 'failed': it ran and failed or gave none. 'not-run': `check` failed before it.
+      # coverage and live-e2e run after a failed `check` only when this is 'failed'.
+      classified: ${{ steps.scope.outcome == 'success' && (steps.scope.outputs.scope == 'content' || steps.scope.outputs.scope == 'full') && 'ok' || (steps.scope.outcome == 'failure' || steps.scope.outcome == 'success') && 'failed' || 'not-run' }}
     # catthehacker/ubuntu:act-22.04 is the de-facto standard for Forgejo
     # Actions: it has node preinstalled (required by actions/checkout@v4
     # and most JS actions). Rust ships from rustup.rs at job start.
@@ -110,8 +111,9 @@ jobs:
           ./target/release/fj completion zsh >/dev/null
 
       - name: Fail when classification failed
-        # The steps above ran as for a full change; a failed classifier, or one that gave no valid scope, still turns the check red.
-        if: ${{ always() && (steps.scope.outcome != 'success' || (steps.scope.outputs.scope != 'content' && steps.scope.outputs.scope != 'full')) }}
+        # The steps above ran as for a full change; a classifier that failed or gave no valid scope still turns the check red.
+        # A failure before the classifier already fails the job, so this step does not claim it.
+        if: ${{ always() && (steps.scope.outcome == 'failure' || (steps.scope.outcome == 'success' && steps.scope.outputs.scope != 'content' && steps.scope.outputs.scope != 'full')) }}
         run: |
           echo "::error::The change classifier failed (outcome '${{ steps.scope.outcome }}', scope '${{ steps.scope.outputs.scope }}'); the steps ran as for a full change, but the classifier needs fixing."
           exit 1
@@ -123,8 +125,8 @@ jobs:
     runs-on: docker
     needs: check
     # Not run for a content-only pull request (the `check` job's scope output); any other scope or a missing output runs it.
-    # A `check` that failed after a failed or empty classification still runs it, so a classifier failure never skips it.
-    if: ${{ !cancelled() && (needs.check.result == 'success' || needs.check.outputs.classified != 'ok') && needs.check.outputs.scope != 'content' }}
+    # A `check` that failed because the classifier failed or gave no scope still runs it; a failure before the classifier does not.
+    if: ${{ !cancelled() && (needs.check.result == 'success' || needs.check.outputs.classified == 'failed') && needs.check.outputs.scope != 'content' }}
     container:
       image: catthehacker/ubuntu:act-22.04
     env:
@@ -183,8 +185,8 @@ jobs:
     runs-on: docker
     needs: check
     # Not run for a content-only pull request (the `check` job's scope output); any other scope or a missing output runs it.
-    # A `check` that failed after a failed or empty classification still runs it, so a classifier failure never skips it.
-    if: ${{ !cancelled() && (needs.check.result == 'success' || needs.check.outputs.classified != 'ok') && needs.check.outputs.scope != 'content' }}
+    # A `check` that failed because the classifier failed or gave no scope still runs it; a failure before the classifier does not.
+    if: ${{ !cancelled() && (needs.check.result == 'success' || needs.check.outputs.classified == 'failed') && needs.check.outputs.scope != 'content' }}
     container:
       image: catthehacker/ubuntu:act-22.04
     env:
