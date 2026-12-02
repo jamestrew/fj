@@ -1,0 +1,52 @@
+# Mentions of content files by non-content files that are not reads (PLAT-986). Format: content path, reader path, checksum, reason.
+# The checksum binds each entry to the mention itself: a new line naming the file in that reader fails scripts/ci-content-unread.sh again.
+CHANGELOG.md .forgejo/pull_request_template.md 1105762087  # document link or template text, nothing is read
+CHANGELOG.md .forgejo/workflows/release.yml 351622027  # tag-time release workflow (copies or reads it), not a pull request check
+CHANGELOG.md README.md 1458565485  # document link or template text, nothing is read
+CHANGELOG.md scripts/preflight.sh 1643339704  # pathspec exclusion in the local preflight script
+CLAUDE.md scripts/preflight.sh 1155992257  # pathspec exclusion in the local preflight script
+CONTRIBUTING.md .forgejo/pull_request_template.md 1663297174  # document link or template text, nothing is read
+CONTRIBUTING.md README.md 536564488  # document link or template text, nothing is read
+CONTRIBUTING.md scripts/preflight.sh 3112355091  # pathspec exclusion in the local preflight script
+SECURITY.md README.md 3835802796  # document link or template text, nothing is read
+SECURITY.md scripts/preflight.sh 367325854  # pathspec exclusion in the local preflight script
+docs/README.md .forgejo/pull_request_template.md 625249506  # document link or template text, nothing is read
+docs/README.md .forgejo/workflows/release.yml 4266393876  # tag-time release workflow (copies or reads it), not a pull request check
+docs/README.md Cargo.toml 3053838865  # readme metadata, read by cargo package at release
+docs/README.md claude/README.md 1101081101  # document link or template text, nothing is read
+docs/README.md scripts/preflight.sh 1939374451  # pathspec exclusion in the local preflight script
+docs/README.md scripts/record-demo.sh 4097355895  # comment
+docs/README.md src/cli/agent_redact.rs 3454509611  # fixture string naming a file, nothing is read
+docs/README.md src/cli/agent_review.rs 3264601120  # fixture string naming a file, nothing is read
+docs/README.md src/cli/mod.rs 3351719327  # tests read the root README.md; docs/README.md only shares the file name
+docs/README.md src/client/integration_tests.rs 3521808021  # fixture string naming a file, nothing is read
+docs/account-override.md README.md 2044162004  # document link or template text, nothing is read
+docs/agent.md README.md 1986152537  # document link or template text, nothing is read
+docs/architecture.md README.md 1212250298  # document link or template text, nothing is read
+docs/architecture.md claude/plugins/fj/skills/fj/SKILL.md 1823236871  # document link or template text, nothing is read
+docs/compatibility.md README.md 2217441841  # document link or template text, nothing is read
+docs/compatibility.md claude/plugins/fj/skills/fj/SKILL.md 3397617034  # document link or template text, nothing is read
+docs/compatibility.md src/client/capability.rs 261438916  # user-facing hint text that names the doc
+docs/faq.md README.md 1770438558  # document link or template text, nothing is read
+docs/gh-to-fj.md .forgejo/pull_request_template.md 3385716369  # document link or template text, nothing is read
+docs/gh-to-fj.md claude/plugins/fj/skills/fj/SKILL.md 2906603336  # document link or template text, nothing is read
+docs/jq.md README.md 1746919161  # document link or template text, nothing is read
+docs/jq.md claude/plugins/fj/skills/fj/SKILL.md 2135313820  # document link or template text, nothing is read
+docs/stacks.md README.md 2343915102  # document link or template text, nothing is read
+docs/troubleshooting.md README.md 2752819038  # document link or template text, nothing is read
+docs/troubleshooting.md claude/plugins/fj/skills/fj/SKILL.md 124569425  # document link or template text, nothing is read
+docs/troubleshooting.md src/client/proxy.rs 20273469  # user-facing hint text that names the doc
+CHANGELOG.md .forgejo/ci-scope.patterns 1462856445  # the classifier's own patterns, workflow comment or test names it; nothing reads it
+CHANGELOG.md scripts/ci-scope-fj.test.sh 312471983  # the classifier's own patterns, workflow comment or test names it; nothing reads it
+CLAUDE.md .forgejo/ci-scope.patterns 4152949549  # the classifier's own patterns, workflow comment or test names it; nothing reads it
+CLAUDE.md scripts/ci-scope-fj.test.sh 4010414457  # the classifier's own patterns, workflow comment or test names it; nothing reads it
+CONTRIBUTING.md .forgejo/ci-scope.patterns 1204346841  # the classifier's own patterns, workflow comment or test names it; nothing reads it
+CONTRIBUTING.md scripts/ci-scope-fj.test.sh 4010414457  # the classifier's own patterns, workflow comment or test names it; nothing reads it
+SECURITY.md .forgejo/ci-scope.patterns 1139382000  # the classifier's own patterns, workflow comment or test names it; nothing reads it
+SECURITY.md scripts/ci-scope-fj.test.sh 4010414457  # the classifier's own patterns, workflow comment or test names it; nothing reads it
+docs/README.md .forgejo/ci-scope.patterns 2868450853  # the classifier's own patterns, workflow comment or test names it; nothing reads it
+docs/README.md scripts/ci-content-unread.sh 97160208  # the classifier's own patterns, workflow comment or test names it; nothing reads it
+docs/README.md scripts/ci-scope-fj.test.sh 2502524091  # the classifier's own patterns, workflow comment or test names it; nothing reads it
+docs/README.md scripts/ci-scope.test.sh 2595854209  # the classifier's own patterns, workflow comment or test names it; nothing reads it
+docs/faq.md scripts/ci-scope-fj.test.sh 329419643  # the classifier's own patterns, workflow comment or test names it; nothing reads it
+docs/jq.md scripts/ci-scope-fj.test.sh 1172451508  # the classifier's own patterns, workflow comment or test names it; nothing reads it

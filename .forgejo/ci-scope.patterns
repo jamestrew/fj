@@ -1,0 +1,7 @@
+# Paths that count as content for change-aware CI (PLAT-986); see scripts/ci-scope.sh.
+# The root README.md is deliberately not content: tests in src/cli/mod.rs read it (global-flags paragraph, install snippets).
+content docs/**
+content CHANGELOG.md
+content CONTRIBUTING.md
+content SECURITY.md
+content CLAUDE.md

@@ -15,6 +15,8 @@ concurrency:
 jobs:
   check:
     runs-on: docker
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
     # catthehacker/ubuntu:act-22.04 is the de-facto standard for Forgejo
     # Actions: it has node preinstalled (required by actions/checkout@v4
     # and most JS actions). Rust ships from rustup.rs at job start.
@@ -33,35 +35,69 @@ jobs:
       - name: checkout
         uses: actions/checkout@v4
 
+      # Change-aware CI (PLAT-986). `content` is a pull request that changes only the files .forgejo/ci-scope.patterns lists (docs and
+      # project notes; the root readme is read by tests, so it is not one of them).
+      # Content skips the Rust steps below and the coverage and live-e2e jobs; this job still reports, so the required
+      # `ci / check` keeps its name. Pushes, tags and anything unknown or mixed run everything. The skips are
+      # `!= 'content'`, so a failed or empty classification runs the full job.
+      - name: Change classifier tests and content-unread guard
+        run: |
+          set -euo pipefail
+          bash scripts/ci-scope.test.sh
+          bash scripts/ci-scope-fj.test.sh
+          bash scripts/ci-content-unread.sh
+
+      - name: Classify the change
+        id: scope
+        env:
+          CI_EVENT: ${{ github.event_name }}
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -uo pipefail
+          if [ "$CI_EVENT" = pull_request ] && [ -n "$CI_BASE_SHA" ]; then
+            git fetch -q --no-tags --depth=1 origin "$CI_BASE_SHA" || true
+          fi
+          bash scripts/ci-scope.sh
+
       - name: setup rust
+        if: ${{ steps.scope.outputs.scope != 'content' }}
         uses: https://rasterhub.com/rasterstate/setup-rust-action@v1.0.1
         with:
           toolchain: '1.95.0'
           components: rustfmt, clippy
 
       - name: cache cargo
+        if: ${{ steps.scope.outputs.scope != 'content' }}
         uses: https://rasterhub.com/rasterstate/rust-cache-action@v1
 
       - name: cargo fmt
+        if: ${{ steps.scope.outputs.scope != 'content' }}
         run: cargo fmt --all -- --check
 
       - name: cargo clippy
+        if: ${{ steps.scope.outputs.scope != 'content' }}
         run: cargo clippy --all-targets --all-features -- -D warnings
 
       - name: cargo test
+        if: ${{ steps.scope.outputs.scope != 'content' }}
         run: cargo test --all --locked --no-fail-fast
 
       - name: install cargo-audit
+        if: ${{ steps.scope.outputs.scope != 'content' }}
         run: cargo install cargo-audit --locked --jobs 1
 
       - name: cargo audit
+        if: ${{ steps.scope.outputs.scope != 'content' }}
         # Waivers live in .cargo/audit.toml; scripts/audit.sh fails once the dated one expires.
         run: scripts/audit.sh
 
       - name: cargo build --release
+        if: ${{ steps.scope.outputs.scope != 'content' }}
         run: cargo build --release --locked
 
       - name: smoke-check binary
+        if: ${{ steps.scope.outputs.scope != 'content' }}
         run: |
           ./target/release/fj --version
           ./target/release/fj --help >/dev/null
@@ -73,6 +109,8 @@ jobs:
   coverage:
     runs-on: docker
     needs: check
+    # Not run for a content-only pull request (the `check` job's scope output); any other scope or a missing output runs it.
+    if: ${{ needs.check.outputs.scope != 'content' }}
     container:
       image: catthehacker/ubuntu:act-22.04
     env:
@@ -130,6 +168,8 @@ jobs:
   live-e2e:
     runs-on: docker
     needs: check
+    # Not run for a content-only pull request (the `check` job's scope output); any other scope or a missing output runs it.
+    if: ${{ needs.check.outputs.scope != 'content' }}
     container:
       image: catthehacker/ubuntu:act-22.04
     env:
