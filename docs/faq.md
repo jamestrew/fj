@@ -118,7 +118,9 @@ plugin if it collides is the workaround.
 
 `fj` doesn't push git refs; `git` does that. But `fj auth setup-git`
 installs a credential helper so that `git push` to your Forgejo host
-authenticates via your stored token, no `~/.netrc` needed.
+authenticates via your stored token, no `~/.netrc` needed. For Fjord Account
+gateway remotes, plain git requires Git 2.46 or newer; fj commands also work
+with older Git versions. Profiled hosts cannot use the fj helper.
 
 ## How do I see what `fj` is sending?
 

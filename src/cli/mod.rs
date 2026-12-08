@@ -6,6 +6,8 @@ mod agent_review;
 pub mod alias;
 pub mod api;
 pub mod auth;
+mod auth_gateway_setup;
+mod auth_git_credential;
 mod auth_group;
 mod auth_login;
 mod auth_probe;

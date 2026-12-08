@@ -40,8 +40,9 @@ Out of scope:
   capture in shell history). Pass `--force` to override, or pipe to a
   consumer like a credential helper.
 - `fj auth setup-git` registers a `credential.helper` that invokes
-  `fj auth token` at git-credential time. The hostname is validated
-  against a strict DNS-style pattern at setup, but the helper string
+  `fj auth token` for PAT hosts or `fj auth git-credential` for Fjord
+  Account hosts at git-credential time. The hostname and gateway URL are
+  validated at setup, but the helper string
   still passes through git's `!`-prefix shell evaluator at use time. If
   you've configured fj to talk to a host that some other tool added an
   attacker-controlled value for, audit your git config.

@@ -278,7 +278,7 @@ impl Client {
 
     /// A snapshot of the current bearer/PAT. Cloned out from behind the lock so
     /// callers never hold the guard across an await.
-    fn current_token(&self) -> Option<String> {
+    pub(crate) fn current_token(&self) -> Option<String> {
         self.token
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
