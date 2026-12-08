@@ -27,7 +27,11 @@ after=$(awk '/^      - name: Classify the change$/{f=1;next} f&&/^  # Intent-pre
 gate="        if: \${{ steps.scope.outcome != 'success' || steps.scope.outputs.scope != 'content' }}"
 final="        if: \${{ always() && (steps.scope.outcome == 'failure' || (steps.scope.outcome == 'success' && steps.scope.outputs.scope != 'content' && steps.scope.outputs.scope != 'full')) }}"
 steps=$(printf '%s\n' "$after" | grep -c '^      - ')
-gated=$(printf '%s\n' "$after" | grep -cE '^        if: \$\{\{ (steps.scope.outcome != .success. \|\| steps.scope.outputs.scope != .content.|\(steps.scope.outcome != .success. \|\| steps.scope.outputs.scope != .content.\) && github\.)')
+# Cache steps add an event condition to the gate. Only these exact lines count, so a weakened condition is not "gated".
+base="steps.scope.outcome != 'success' || steps.scope.outputs.scope != 'content'"
+on_main="        if: \${{ ($base) && github.event_name == 'push' && github.ref == 'refs/heads/main' }}"
+on_pr="        if: \${{ ($base) && github.event_name == 'pull_request' }}"
+gated=$(printf '%s\n' "$after" | grep -cxF -e "$gate" -e "$on_main" -e "$on_pr")
 ifs=$(printf '%s\n' "$after" | grep -c '^        if: ')
 [ "$steps" -gt 1 ] && [ "$gated" = $((steps - 1)) ] && [ "$ifs" = "$steps" ] \
   || { echo "FAIL check: $gated of $steps steps after the classifier carry the gate ($ifs conditions)"; fail=1; }
