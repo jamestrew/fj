@@ -3,8 +3,8 @@ use super::*;
 impl Client {
     pub fn new(resolved: ResolvedHost) -> Result<Self> {
         if resolved.host.auth_kind == AuthKind::FjordAccount {
-            // fj has no git credential for a Fjord Account host (fj#222): any git
-            // this command runs must fail fast, not wait on a prompt.
+            // Any git this command runs must fail fast, not wait on a prompt
+            // (fj#222).
             crate::git::note_fjord_host(&resolved.name);
         }
         let (base, auth_scheme, platform_url) = match resolved.host.auth_kind {
@@ -60,6 +60,17 @@ impl Client {
                     resolved.host.server_version.as_deref().unwrap_or(""),
                 )
             });
+        let token = Arc::new(RwLock::new(resolved.token));
+        if let Some(fa) = resolved
+            .host
+            .fjord_account
+            .as_ref()
+            .filter(|_| auth_scheme == AuthScheme::FjordBearer)
+        {
+            if let Some(instance) = fa.default_instance_id.as_deref() {
+                crate::git::gateway::record(&fa.platform_url, instance, Arc::clone(&token));
+            }
+        }
         Ok(Self {
             account: resolved
                 .host
@@ -71,7 +82,7 @@ impl Client {
             host: resolved.name,
             config: Arc::new(resolved.host),
             base,
-            token: Arc::new(RwLock::new(resolved.token)),
+            token,
             auth_scheme,
             platform_url,
             proxy,

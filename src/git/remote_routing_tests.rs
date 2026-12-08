@@ -1,0 +1,71 @@
+use super::*;
+
+#[test]
+fn gateway_remote_routes_to_its_account_key() {
+    let hosts: crate::config::hosts::Hosts = toml::from_str(
+        r#"
+[hosts."account.example"]
+auth_kind = "fjord_account"
+[hosts."account.example".fjord_account]
+platform_url = "https://platform.example/mount"
+default_instance_id = "one"
+default_instance_public_url = "https://forge.example"
+"#,
+    )
+    .unwrap();
+    let mut known = KnownForges::default();
+    known.gateways.push(super::super::gateway::Gateway {
+        platform: "https://platform.example/mount".into(),
+        instance: Some("one".into()),
+        host: "account.example".into(),
+    });
+    let remote = parse_remote_with(
+        "https://platform.example/mount/api/v1/forge-gateway/one/o/r.git",
+        &known,
+    )
+    .unwrap();
+    let (key, _) = crate::config::metadata::route(&hosts, &remote.host, None).unwrap();
+    assert_eq!(key, "account.example");
+}
+
+#[test]
+fn another_instance_is_skipped_only_when_a_host_is_named() {
+    const NAME: &str =
+        "git::remote::routing_tests::another_instance_is_skipped_only_when_a_host_is_named";
+    if std::env::var_os("FJ_ROUTING_CHILD").is_none() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME])
+            .env("FJ_ROUTING_CHILD", "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("hosts.toml"),
+        "[hosts.\"account.example\"]\nauth_kind = \"fjord_account\"\n\
+         [hosts.\"account.example\".fjord_account]\n\
+         platform_url = \"https://platform.example\"\ndefault_instance_id = \"two\"\n",
+    )
+    .unwrap();
+    std::env::set_var("FJ_CONFIG_DIR", dir.path());
+    std::env::set_var("FJ_NO_KEYCHAIN", "1");
+    std::env::set_current_dir(dir.path()).unwrap();
+    let base = "https://platform.example/api/v1/forge-gateway";
+    for args in [
+        vec!["init", "-q"],
+        vec!["remote", "add", "upstream", &format!("{base}/one/o/r.git")],
+        vec!["remote", "add", "origin", &format!("{base}/two/me/r.git")],
+    ] {
+        assert!(crate::git::command()
+            .args(&args)
+            .status()
+            .unwrap()
+            .success());
+    }
+    let error = discover_optional(None).unwrap_err().to_string();
+    assert!(error.contains("fj instances use one"), "{error}");
+    let found = discover(Some("account.example")).unwrap();
+    assert_eq!(found.slug(), "me/r");
+}

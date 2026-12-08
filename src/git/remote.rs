@@ -38,6 +38,7 @@ pub struct KnownForges {
     /// Host keys that authenticate with a personal access token. A PAT entry
     /// for the parent is one `route()` prefers over the Fjord gateway.
     pat: Vec<String>,
+    gateways: Vec<super::gateway::Gateway>,
 }
 
 impl KnownForges {
@@ -74,6 +75,7 @@ impl KnownForges {
                 .filter_map(|h| norm(h.as_ref()))
                 .collect(),
             pat: pat.into_iter().filter_map(|h| norm(h.as_ref())).collect(),
+            gateways: Vec::new(),
         }
     }
 
@@ -81,14 +83,33 @@ impl KnownForges {
     /// adds nothing: the remote then keeps its own name.
     pub fn configured() -> Self {
         match crate::config::hosts::Hosts::load() {
-            Ok(h) => Self::with_configured(
-                h.fjord_instance_urls(),
-                h.hosts.keys(),
-                h.hosts
+            Ok(h) => {
+                let mut known = Self::with_configured(
+                    h.fjord_instance_urls(),
+                    h.hosts.keys(),
+                    h.hosts
+                        .iter()
+                        .filter(|(_, host)| host.auth_kind == crate::config::hosts::AuthKind::Pat)
+                        .map(|(name, _)| name),
+                );
+                known.gateways = h
+                    .hosts
                     .iter()
-                    .filter(|(_, host)| host.auth_kind == crate::config::hosts::AuthKind::Pat)
-                    .map(|(name, _)| name),
-            ),
+                    .filter(|(_, host)| {
+                        host.auth_kind == crate::config::hosts::AuthKind::FjordAccount
+                    })
+                    .filter_map(|(name, host)| {
+                        host.fjord_account
+                            .as_ref()
+                            .map(|fa| super::gateway::Gateway {
+                                platform: fa.platform_url.clone(),
+                                instance: fa.default_instance_id.clone(),
+                                host: name.clone(),
+                            })
+                    })
+                    .collect();
+                known
+            }
             Err(_) => Self::default(),
         }
     }
@@ -103,6 +124,19 @@ impl KnownForges {
 
     fn is_configured(&self, authority: &str) -> bool {
         self.configured.iter().any(|h| h == authority)
+    }
+}
+
+pub fn discover_optional(preferred_host: Option<&str>) -> Result<Option<RemoteRepo>> {
+    match discover(preferred_host) {
+        Ok(remote) => Ok(Some(remote)),
+        Err(e)
+            if e.downcast_ref::<super::gateway::InstanceMismatch>()
+                .is_some() =>
+        {
+            Err(e)
+        }
+        Err(_) => Ok(None),
     }
 }
 
@@ -134,18 +168,30 @@ pub fn discover(preferred_host: Option<&str>) -> Result<RemoteRepo> {
 
     let known = KnownForges::configured();
     let mut last_err: Option<anyhow::Error> = None;
+    // Without `--host`, another instance's remote is an error, never skipped.
+    let mut mismatch = None;
     for (_, url) in ordered {
         match parse_remote_with(url, &known) {
             Ok(r) => {
-                if preferred_host.is_none_or(|h| authority(h).as_deref() == Some(r.host.as_str())) {
+                if preferred_host.is_none_or(|h| authority(h) == authority(&r.host)) {
                     return Ok(r);
                 }
+            }
+            Err(e)
+                if e.downcast_ref::<super::gateway::InstanceMismatch>()
+                    .is_some() =>
+            {
+                if preferred_host.is_none() {
+                    return Err(e);
+                }
+                mismatch = Some(e);
             }
             Err(e) => last_err = Some(e),
         }
     }
 
-    Err(last_err
+    Err(mismatch
+        .or(last_err)
         .unwrap_or_else(|| anyhow!("no remote matched a known Forgejo host"))
         .context("could not infer the repository from git remotes"))
 }
@@ -211,6 +257,9 @@ pub fn parse_remote_with(url: &str, known: &KnownForges) -> Result<RemoteRepo> {
     }
 
     let parsed = url::Url::parse(url).with_context(|| format!("parsing remote URL '{url}'"))?;
+    if let Some(result) = super::gateway::parse(&parsed, &known.gateways) {
+        return result;
+    }
     let host =
         authority(parsed.as_str()).ok_or_else(|| anyhow!("remote URL has no host: {url}"))?;
     // Only an `ssh://` URL is an SSH transport. `https://ssh.example/...` is a
@@ -463,3 +512,7 @@ mod tests {
         assert!(parse_remote("git@rasterhub.com:2222:rasterstate/fj.git").is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "remote_routing_tests.rs"]
+mod routing_tests;

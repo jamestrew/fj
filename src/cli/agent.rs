@@ -479,6 +479,7 @@ async fn fix(args: FixArgs, host: Option<&str>) -> Result<()> {
     let remote = git::primary_remote()
         .map(|(name, _)| name)
         .unwrap_or_else(|| "origin".to_string());
+    git::gateway::freshen(&ctx.client, &remote).await;
     git::push(&remote, &branch)?;
     let body = "Automated fix proposed by `fj agent fix`.";
     let created = api::pull::create(

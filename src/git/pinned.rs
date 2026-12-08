@@ -1,6 +1,6 @@
 //! Destination inference for a pinned `fj.resolved` slug.
 use super::remote::list_remotes;
-use super::{discover, parse_remote, RemoteRepo};
+use super::{parse_remote, RemoteRepo};
 use anyhow::Result;
 
 /// The clone's remote for a pinned slug. A clone with no remote yields `None`
@@ -9,7 +9,7 @@ use anyhow::Result;
 /// An explicit `--host` keeps the lenient lookup.
 pub fn pinned_remote(preferred_host: Option<&str>, explicit: bool) -> Result<Option<RemoteRepo>> {
     if explicit {
-        return Ok(discover(preferred_host).ok());
+        return super::remote::discover_optional(preferred_host);
     }
     let mut remotes = list_remotes()?;
     // Same priority as `discover`: upstream, origin, then the rest.
