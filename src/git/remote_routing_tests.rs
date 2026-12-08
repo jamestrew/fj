@@ -16,7 +16,7 @@ default_instance_public_url = "https://forge.example"
     let mut known = KnownForges::default();
     known.gateways.push(super::super::gateway::Gateway {
         platform: "https://platform.example/mount".into(),
-        instance: Some("one".into()),
+        instance: Ok(Some("one".into())),
         host: "account.example".into(),
     });
     let remote = parse_remote_with(
@@ -72,4 +72,66 @@ fn another_instance_is_skipped_only_when_a_host_is_named() {
     assert!(crate::cli::work::current_identity(false, None).is_err());
     let found = discover(Some("account.example")).unwrap();
     assert_eq!(found.slug(), "me/r");
+}
+
+#[test]
+fn gateway_discovery_follows_the_selected_profile() {
+    const NAME: &str = "git::remote::routing_tests::gateway_discovery_follows_the_selected_profile";
+    if std::env::var_os("FJ_ROUTING_CHILD").is_none() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME])
+            .env("FJ_ROUTING_CHILD", "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    // The host-level default is "one"; the selected profile targets "two".
+    let config = |default_account: &str| {
+        format!(
+            r#"
+[hosts."account.example"]
+auth_kind = "fjord_account"
+[hosts."account.example".fjord_account]
+platform_url = "https://platform.example"
+default_instance_id = "one"
+[accounts."account.example"]
+default_account = "{default_account}"
+[accounts."account.example".profiles.me]
+user = "me"
+generation = "g"
+[accounts."account.example".profiles.me.fjord]
+platform_url = "https://platform.example"
+default_instance_id = "two"
+"#
+        )
+    };
+    let hosts = dir.path().join("hosts.toml");
+    std::fs::write(&hosts, config("me")).unwrap();
+    std::env::set_var("FJ_CONFIG_DIR", dir.path());
+    std::env::set_var("FJ_NO_KEYCHAIN", "1");
+    std::env::set_current_dir(dir.path()).unwrap();
+    let git = |args: &[&str]| {
+        let status = crate::git::command().args(args).status().unwrap();
+        assert!(status.success());
+    };
+    let url =
+        |instance| format!("https://platform.example/api/v1/forge-gateway/{instance}/o/r.git");
+    let refusal = || {
+        let resolved = crate::cli::context::resolve_repo(None, None);
+        format!("{:#}", resolved.err().expect("refused"))
+    };
+    git(&["init", "-q"]);
+    git(&["remote", "add", "origin", &url("two")]);
+    assert_eq!(discover(None).unwrap().slug(), "o/r");
+
+    git(&["remote", "set-url", "origin", &url("one")]);
+    assert!(refusal().contains("fj instances use one"), "{}", refusal());
+
+    std::fs::write(&hosts, config("gone")).unwrap();
+    let missing = "default account profile is missing";
+    assert!(refusal().contains(missing), "{}", refusal());
+    assert!(discover_optional(None, false).is_err());
+    assert!(discover_optional(None, true).unwrap().is_none());
 }

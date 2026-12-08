@@ -92,22 +92,7 @@ impl KnownForges {
                         .filter(|(_, host)| host.auth_kind == crate::config::hosts::AuthKind::Pat)
                         .map(|(name, _)| name),
                 );
-                known.gateways = h
-                    .hosts
-                    .iter()
-                    .filter(|(_, host)| {
-                        host.auth_kind == crate::config::hosts::AuthKind::FjordAccount
-                    })
-                    .filter_map(|(name, host)| {
-                        host.fjord_account
-                            .as_ref()
-                            .map(|fa| super::gateway::Gateway {
-                                platform: fa.platform_url.clone(),
-                                instance: fa.default_instance_id.clone(),
-                                host: name.clone(),
-                            })
-                    })
-                    .collect();
+                known.gateways = super::gateway::Gateway::configured(&h);
                 known
             }
             Err(_) => Self::default(),
@@ -127,21 +112,15 @@ impl KnownForges {
     }
 }
 
-/// The clone's repository, if it has one. Another instance's gateway remote is
-/// an error, unless `explicit_repo` (`-R`) already names the repository.
+/// The clone's repository, if it has one. A gateway remote the selected account
+/// cannot use is an error, unless `explicit_repo` (`-R`) already names the repository.
 pub fn discover_optional(
     preferred_host: Option<&str>,
     explicit_repo: bool,
 ) -> Result<Option<RemoteRepo>> {
     match discover(preferred_host) {
         Ok(remote) => Ok(Some(remote)),
-        Err(e)
-            if !explicit_repo
-                && e.downcast_ref::<super::gateway::InstanceMismatch>()
-                    .is_some() =>
-        {
-            Err(e)
-        }
+        Err(e) if !explicit_repo && e.downcast_ref::<super::gateway::Refused>().is_some() => Err(e),
         Err(_) => Ok(None),
     }
 }
@@ -183,10 +162,7 @@ pub fn discover(preferred_host: Option<&str>) -> Result<RemoteRepo> {
                     return Ok(r);
                 }
             }
-            Err(e)
-                if e.downcast_ref::<super::gateway::InstanceMismatch>()
-                    .is_some() =>
-            {
+            Err(e) if e.downcast_ref::<super::gateway::Refused>().is_some() => {
                 if preferred_host.is_none() {
                     return Err(e);
                 }

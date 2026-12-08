@@ -3,7 +3,7 @@ use super::*;
 fn gateway() -> Gateway {
     Gateway {
         platform: "https://platform.example/mount".into(),
-        instance: Some("one".into()),
+        instance: Ok(Some("one".into())),
         host: "account.example".into(),
     }
 }

@@ -6,7 +6,7 @@ use url::Url;
 
 #[path = "gateway_remote.rs"]
 mod remote_url;
-pub(super) use remote_url::{parse, Gateway, InstanceMismatch};
+pub(super) use remote_url::{parse, Gateway, Refused};
 
 /// The platform Bearer for this command's gateway instance (fj#222).
 ///
