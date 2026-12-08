@@ -211,8 +211,9 @@ jobs:
         env:
           CACHE_HIT: ${{ (steps.coverage-cache-main.outcome == 'success' && steps.coverage-cache-main.outputs.cache-hit == 'true') || (steps.coverage-cache-pr.outcome == 'success' && steps.coverage-cache-pr.outputs.cache-hit == 'true') }}
         run: |
+          # Called directly (not through cargo), cargo-llvm-cov requires its subcommand name first.
           root="$HOME/.cargo-tools/cargo-llvm-cov"
-          if [ "$CACHE_HIT" != true ] || [ ! -x "$root/bin/cargo-llvm-cov" ] || ! version=$("$root/bin/cargo-llvm-cov" --version) || [ "$version" != 'cargo-llvm-cov 0.9.2' ]; then
+          if [ "$CACHE_HIT" != true ] || [ ! -x "$root/bin/cargo-llvm-cov" ] || ! version=$("$root/bin/cargo-llvm-cov" llvm-cov --version) || [ "$version" != 'cargo-llvm-cov 0.9.2' ]; then
             rm -rf "$root"
             cargo install cargo-llvm-cov --version 0.9.2 --locked --root "$root"
           fi

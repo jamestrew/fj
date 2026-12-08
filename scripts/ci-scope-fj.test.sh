@@ -87,11 +87,13 @@ for spec in 'cargo-audit 0.23.0 audit' 'cargo-llvm-cov 0.9.2 coverage'; do
     home="$tmp/$tool-$state"
     mkdir -p "$home/.cargo-tools/$tool/bin"
     binary="$home/.cargo-tools/$tool/bin/$tool"
+    # The fixtures answer only the argument form the real binary accepts.
+    guard=':'; [ "$tool" != cargo-llvm-cov ] || guard='[ "$1" = llvm-cov ] || exit 1'
     case "$state" in
       missing) ;;
-      wrong) printf '#!/bin/sh\necho "%s 99.0"\n' "$tool" > "$binary" ;;
-      broken) printf '#!/bin/sh\necho "%s %s"\nexit 1\n' "$tool" "$version" > "$binary" ;;
-      *) printf '#!/bin/sh\necho "%s %s"\n' "$tool" "$version" > "$binary" ;;
+      wrong) printf '#!/bin/sh\n%s\necho "%s 99.0"\n' "$guard" "$tool" > "$binary" ;;
+      broken) printf '#!/bin/sh\n%s\necho "%s %s"\nexit 1\n' "$guard" "$tool" "$version" > "$binary" ;;
+      *) printf '#!/bin/sh\n%s\necho "%s %s"\n' "$guard" "$tool" "$version" > "$binary" ;;
     esac
     [ ! -f "$binary" ] || chmod +x "$binary"
     hit=true; [ "$state" != miss ] || hit=false
