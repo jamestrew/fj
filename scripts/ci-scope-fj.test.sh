@@ -27,7 +27,7 @@ after=$(awk '/^      - name: Classify the change$/{f=1;next} f&&/^  # Intent-pre
 gate="        if: \${{ steps.scope.outcome != 'success' || steps.scope.outputs.scope != 'content' }}"
 final="        if: \${{ always() && (steps.scope.outcome == 'failure' || (steps.scope.outcome == 'success' && steps.scope.outputs.scope != 'content' && steps.scope.outputs.scope != 'full')) }}"
 steps=$(printf '%s\n' "$after" | grep -c '^      - ')
-gated=$(printf '%s\n' "$after" | grep -cxF "$gate")
+gated=$(printf '%s\n' "$after" | grep -cE '^        if: \$\{\{ (steps.scope.outcome != .success. \|\| steps.scope.outputs.scope != .content.|\(steps.scope.outcome != .success. \|\| steps.scope.outputs.scope != .content.\) && github\.)')
 ifs=$(printf '%s\n' "$after" | grep -c '^        if: ')
 [ "$steps" -gt 1 ] && [ "$gated" = $((steps - 1)) ] && [ "$ifs" = "$steps" ] \
   || { echo "FAIL check: $gated of $steps steps after the classifier carry the gate ($ifs conditions)"; fail=1; }
@@ -48,5 +48,70 @@ grep -qxF "      scope: \${{ steps.scope.outcome == 'success' && steps.scope.out
   || { echo "FAIL check: the job's scope output must fall back to full"; fail=1; }
 grep -qxF "      classified: \${{ steps.scope.outcome == 'success' && (steps.scope.outputs.scope == 'content' || steps.scope.outputs.scope == 'full') && 'ok' || (steps.scope.outcome == 'failure' || steps.scope.outcome == 'success') && 'failed' || 'not-run' }}" "$ci" || { echo "FAIL check: the job must export the classifier outcome"; fail=1; }
 [ "$(grep -cxF "    if: \${{ !cancelled() && (needs.check.result == 'success' || needs.check.outputs.classified == 'failed') && needs.check.outputs.scope != 'content' }}" "$ci")" = 2 ] || { echo "FAIL coverage and live-e2e must skip on needs.check.outputs.scope"; fail=1; }
+
+# Tool cache wiring and the actual install scripts, with cargo and cached binaries replaced by fixtures.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/mock"
+cat > "$tmp/mock/cargo" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$HOME/installs"
+[ "${FAIL_INSTALL:-false}" != true ]
+EOF
+chmod +x "$tmp/mock/cargo"
+for spec in 'cargo-audit 0.23.0 audit' 'cargo-llvm-cov 0.9.2 coverage'; do
+  read -r tool version id <<< "$spec"
+  for kind in main pr; do
+    block=$(awk -v id="$id-cache-$kind" '/^      - name:/{f=0} $0 == "        id: " id {f=1} f' "$ci")
+    case "$kind" in main) action='cache-action@v1' ;; pr) action='cache-action/restore@v1' ;; esac
+    printf '%s\n' "$block" | grep -qF "rasterstate/$action" &&
+      printf '%s\n' "$block" | grep -qF "path: ~/.cargo-tools/$tool" &&
+      printf '%s\n' "$block" | grep -qF "key: $tool-$version-\${{ runner.os }}-\${{ runner.arch }}-act-22.04-rust-1.95.0" &&
+      printf '%s\n' "$block" | grep -qF 'continue-on-error: true' \
+      || { echo "FAIL $tool $kind cache wiring"; fail=1; }
+    condition=$(awk -v id="$id-cache-$kind" '/^      - name:/{condition=""} /^        if:/{condition=$0} $0 == "        id: " id {print condition}' "$ci")
+    case "$kind" in
+      main) expected="github.event_name == 'push' && github.ref == 'refs/heads/main'" ;;
+      pr) expected="github.event_name == 'pull_request'" ;;
+    esac
+    [[ "$condition" == *"$expected"* ]] || { echo "FAIL $tool $kind event condition"; fail=1; }
+    printf '%s\n' "$block" | grep -q 'restore-keys:' && { echo "FAIL $tool $kind restore keys"; fail=1; }
+  done
+  install_block=$(awk -v name="      - name: install $tool" '$0 == name {f=1;next} f && /^      - / {exit} f' "$ci")
+  for kind in main pr; do
+    printf '%s\n' "$install_block" | grep -qF "steps.$id-cache-$kind.outcome == 'success' && steps.$id-cache-$kind.outputs.cache-hit == 'true'" \
+      || { echo "FAIL $tool $kind must require a successful cache hit"; fail=1; }
+  done
+  script=$(awk -v name="      - name: install $tool" '$0 == name {f=1;next} f && /^      - / {exit} f && /^        run: \|/ {run=1;next} f && run && /^          / {sub(/^          /, ""); print}' "$ci")
+  for state in hit miss missing wrong broken; do
+    home="$tmp/$tool-$state"
+    mkdir -p "$home/.cargo-tools/$tool/bin"
+    binary="$home/.cargo-tools/$tool/bin/$tool"
+    case "$state" in
+      missing) ;;
+      wrong) printf '#!/bin/sh\necho "%s 99.0"\n' "$tool" > "$binary" ;;
+      broken) printf '#!/bin/sh\necho "%s %s"\nexit 1\n' "$tool" "$version" > "$binary" ;;
+      *) printf '#!/bin/sh\necho "%s %s"\n' "$tool" "$version" > "$binary" ;;
+    esac
+    [ ! -f "$binary" ] || chmod +x "$binary"
+    hit=true; [ "$state" != miss ] || hit=false
+    HOME="$home" PATH="$tmp/mock:$PATH" CACHE_HIT="$hit" GITHUB_PATH="$home/path" bash -e -c "$script" \
+      || { echo "FAIL $tool $state script"; fail=1; }
+    if [ "$state" = hit ]; then
+      [ ! -e "$home/installs" ] || { echo "FAIL $tool hit installed"; fail=1; }
+    else
+      grep -qF "install $tool --version $version --locked" "$home/installs" 2>/dev/null \
+        || { echo "FAIL $tool $state did not install"; fail=1; }
+    fi
+    grep -qxF "$home/.cargo-tools/$tool/bin" "$home/path" 2>/dev/null \
+      || { echo "FAIL $tool $state PATH"; fail=1; }
+  done
+  home="$tmp/$tool-failed-install"
+  mkdir -p "$home"
+  if HOME="$home" PATH="$tmp/mock:$PATH" CACHE_HIT=false FAIL_INSTALL=true GITHUB_PATH="$home/path" bash -e -c "$script"; then
+    echo "FAIL $tool install failure passed"; fail=1
+  fi
+  [ ! -e "$home/path" ] || { echo "FAIL $tool install failure set PATH"; fail=1; }
+done
 [ "$fail" = 0 ] && echo "ci-scope-fj: all tests passed"
 exit $fail
