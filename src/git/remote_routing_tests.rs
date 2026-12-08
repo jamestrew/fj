@@ -64,8 +64,12 @@ fn another_instance_is_skipped_only_when_a_host_is_named() {
             .unwrap()
             .success());
     }
-    let error = discover_optional(None).unwrap_err().to_string();
+    let error = discover_optional(None, false).unwrap_err().to_string();
     assert!(error.contains("fj instances use one"), "{error}");
+    // `-R` names the repository, so the clone's remotes cannot fail the command.
+    assert!(discover_optional(None, true).unwrap().is_none());
+    assert!(crate::cli::work::current_identity(true, None).is_ok());
+    assert!(crate::cli::work::current_identity(false, None).is_err());
     let found = discover(Some("account.example")).unwrap();
     assert_eq!(found.slug(), "me/r");
 }

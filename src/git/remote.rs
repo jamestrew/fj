@@ -127,12 +127,18 @@ impl KnownForges {
     }
 }
 
-pub fn discover_optional(preferred_host: Option<&str>) -> Result<Option<RemoteRepo>> {
+/// The clone's repository, if it has one. Another instance's gateway remote is
+/// an error, unless `explicit_repo` (`-R`) already names the repository.
+pub fn discover_optional(
+    preferred_host: Option<&str>,
+    explicit_repo: bool,
+) -> Result<Option<RemoteRepo>> {
     match discover(preferred_host) {
         Ok(remote) => Ok(Some(remote)),
         Err(e)
-            if e.downcast_ref::<super::gateway::InstanceMismatch>()
-                .is_some() =>
+            if !explicit_repo
+                && e.downcast_ref::<super::gateway::InstanceMismatch>()
+                    .is_some() =>
         {
             Err(e)
         }

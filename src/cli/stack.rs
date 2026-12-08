@@ -320,7 +320,7 @@ async fn new(args: NewArgs, host: Option<&str>) -> Result<()> {
     let issue_number = parse_from(args.from.as_deref())?;
 
     // Repo identity — offline (git remote / `-R`-less detection).
-    let detected = git::remote::discover_optional(host)?;
+    let detected = git::remote::discover_optional(host, false)?;
     let (remote_name, url) =
         git::primary_remote().unwrap_or_else(|| ("origin".into(), String::new()));
     let repo_root = git::output(&["rev-parse", "--show-toplevel"])

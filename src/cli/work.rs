@@ -339,7 +339,7 @@ fn render_human(wc: &WorkContext) -> String {
 #[cfg_attr(coverage_nightly, coverage(off))]
 async fn gather(repo_flag: Option<&str>, host_flag: Option<&str>) -> Result<WorkContext> {
     // --- local, offline ---
-    let remote = git::remote::discover_optional(host_flag)?;
+    let remote = git::remote::discover_optional(host_flag, repo_flag.is_some())?;
     let hosts = Hosts::load().ok();
     let default_host = hosts.as_ref().and_then(|h| h.current.as_deref());
     let mut id = resolve_identity(repo_flag, host_flag, remote.as_ref(), default_host);
@@ -488,8 +488,11 @@ fn resolve_target(host_flag: Option<&str>, remote: Option<&RemoteRepo>) -> Resul
 /// `None` for the legacy default (no account selected). Reads `hosts.toml`
 /// only. An explicitly selected account that resolves to no host is refused,
 /// never saved as the legacy identity.
-fn current_identity(explicit_repo: bool, host_flag: Option<&str>) -> Result<Option<String>> {
-    let remote = git::remote::discover_optional(host_flag)?;
+pub(crate) fn current_identity(
+    explicit_repo: bool,
+    host_flag: Option<&str>,
+) -> Result<Option<String>> {
+    let remote = git::remote::discover_optional(host_flag, explicit_repo)?;
     let target = resolve_target(host_flag, clone_remote(explicit_repo, remote.as_ref()))?;
     let (Some(key), Some(config)) = (target.key.as_deref(), target.config.as_ref()) else {
         if crate::client::account::selected().is_some() {
