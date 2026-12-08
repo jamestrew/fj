@@ -113,14 +113,17 @@ impl KnownForges {
 }
 
 /// The clone's repository, if it has one. A gateway remote the selected account
-/// cannot use is an error, unless `explicit_repo` (`-R`) already names the repository.
+/// cannot use is an error, unless `destination_named` (`-R`, or a direct
+/// `--host` for a pinned slug) already decides where the command goes.
 pub fn discover_optional(
     preferred_host: Option<&str>,
-    explicit_repo: bool,
+    destination_named: bool,
 ) -> Result<Option<RemoteRepo>> {
     match discover(preferred_host) {
         Ok(remote) => Ok(Some(remote)),
-        Err(e) if !explicit_repo && e.downcast_ref::<super::gateway::Refused>().is_some() => Err(e),
+        Err(e) if !destination_named && e.downcast_ref::<super::gateway::Refused>().is_some() => {
+            Err(e)
+        }
         Err(_) => Ok(None),
     }
 }

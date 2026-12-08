@@ -118,20 +118,36 @@ default_instance_id = "two"
     };
     let url =
         |instance| format!("https://platform.example/api/v1/forge-gateway/{instance}/o/r.git");
-    let refusal = || {
-        let resolved = crate::cli::context::resolve_repo(None, None);
+    let refusal = |host| {
+        let resolved = crate::cli::context::resolve_repo(None, host);
         format!("{:#}", resolved.err().expect("refused"))
     };
+    let account = Some("account.example");
     git(&["init", "-q"]);
     git(&["remote", "add", "origin", &url("two")]);
     assert_eq!(discover(None).unwrap().slug(), "o/r");
 
     git(&["remote", "set-url", "origin", &url("one")]);
-    assert!(refusal().contains("fj instances use one"), "{}", refusal());
+    // One mismatching remote stops every lookup, pinned or not.
+    for pinned in [false, true] {
+        if pinned {
+            git(&["config", "fj.resolved", "o/r"]);
+        }
+        for host in [None, account] {
+            let error = refusal(host);
+            assert!(error.contains("fj instances use one"), "{pinned} {error}");
+        }
+    }
+    // A direct `--host` is the destination, so the gateway remote is moot.
+    let direct = crate::git::pinned::pinned_remote(Some("forge.example"), true);
+    assert!(direct.unwrap().is_none());
 
     std::fs::write(&hosts, config("gone")).unwrap();
     let missing = "default account profile is missing";
-    assert!(refusal().contains(missing), "{}", refusal());
+    for host in [None, account] {
+        let error = refusal(host);
+        assert!(error.contains(missing), "{error}");
+    }
     assert!(discover_optional(None, false).is_err());
     assert!(discover_optional(None, true).unwrap().is_none());
 }
