@@ -18,6 +18,18 @@ pub(super) async fn run(
     account: Option<Account>,
     global: Option<&str>,
 ) -> Result<()> {
+    let git_get = matches!(&cmd.command, AuthSub::GitCredential(a)
+        if matches!(a.operation, super::auth_git_credential::Operation::Get));
+    let result = dispatch(cmd, account, global).await;
+    // Git treats a failing helper as "no answer" and tries the next one, which could
+    // authenticate as another account; `quit=1` makes every refusal final.
+    if git_get && result.is_err() && !std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+        println!("quit=1");
+    }
+    result
+}
+
+async fn dispatch(cmd: AuthCmd, account: Option<Account>, global: Option<&str>) -> Result<()> {
     let hosts = Hosts::load()?;
     let canonical = account
         .as_ref()
@@ -119,13 +131,6 @@ pub(super) async fn run(
                 let platform = target
                     .and_then(|h| hosts.hosts.get(h)?.fjord_account.as_ref())
                     .map(|a| a.platform_url.as_str());
-                // Git treats a failing helper as "no answer" and tries the next one;
-                // `quit=1` makes the refusal final.
-                if matches!(&command, AuthSub::GitCredential(a) if matches!(a.operation, super::auth_git_credential::Operation::Get))
-                    && !std::io::IsTerminal::is_terminal(&std::io::stdout())
-                {
-                    println!("quit=1");
-                }
                 return Err(anyhow!(super::auth_gateway_setup::profiled_refusal(
                     platform, target
                 )));

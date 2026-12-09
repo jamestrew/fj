@@ -26,6 +26,14 @@ async fn a_profiled_host_refuses_the_fj_git_helper_for_good() {
         "{text}"
     );
     assert!(!text.contains("tok-a"), "{text}");
+    // Any other failure of a `get` is final too, never "no answer".
+    let unknown = call(
+        d,
+        &["auth", "git-credential", "--host", "unknown.example", "get"],
+    )
+    .await;
+    assert!(!unknown.status.success());
+    assert_eq!(String::from_utf8_lossy(&unknown.stdout), "quit=1\n");
     for op in ["store", "erase"] {
         let out = call(
             d,
