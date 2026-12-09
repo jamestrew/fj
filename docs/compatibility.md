@@ -103,9 +103,9 @@ log source if you configured one (`FJ_RUN_LOG_LOKI_URL` or `FJ_LOKI_URL`), and
 otherwise report the limitation with the run URL. See `docs/architecture.md`,
 "Actions run logs".
 
-A Fjord Account gateway proxies only `/api/v1`. API-backed commands work
-through it when the server has the routes; the credential-free web fallback is
-not available there.
+A Fjord Account gateway proxies `/api/v1`; the credential-free web fallback is
+not available there. When the operator enables gateway git, clone, create with
+`--clone`, and fork with `--clone` use it when available, otherwise the forge URL.
 
 ## Forgejo-only endpoints
 

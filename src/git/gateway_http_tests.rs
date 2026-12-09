@@ -69,7 +69,7 @@ fn real_git_scopes_the_header_and_does_not_persist_it() {
         }
         child.wait_with_output().unwrap()
     }
-    let (first, requests) = server(2);
+    let (first, requests) = server(5);
     let (other, other_requests) = server(1);
     let prefix = format!("{first}/api/v1/forge-gateway/one/");
     let c = Credential {
@@ -110,6 +110,39 @@ fn real_git_scopes_the_header_and_does_not_persist_it() {
     assert!(!std::fs::read_to_string(dest.join(".git/config"))
         .unwrap()
         .contains("secret-token"));
+    assert!(stderr.contains("Plain git in this clone needs"));
+    let config = dir.path().join("gitconfig");
+    std::fs::write(
+        &config,
+        format!("[credential \"{first}/api/v1/forge-gateway\"]\nhelper = !fj auth git-credential --host x\n"),
+    )
+    .unwrap();
+    let mut second = Command::new(std::env::current_exe().unwrap());
+    second
+        .args([
+            "--exact",
+            "git::gateway::http_tests::child_clone",
+            "--nocapture",
+        ])
+        .env("FJ_TEST_GATEWAY", &prefix)
+        .env("FJ_TEST_DEST", dir.path().join("clone2"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", &config)
+        .env_remove("GIT_CONFIG_COUNT")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = second.spawn().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() >= deadline {
+            child.kill().unwrap();
+            panic!("clone exceeded deadline");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("Plain git in this clone needs"));
     git(&["ls-remote", &format!("{first}/other/o/r.git")], &c);
     git(
         &[
@@ -122,11 +155,14 @@ fn real_git_scopes_the_header_and_does_not_persist_it() {
     let elsewhere = other_requests
         .recv_timeout(Duration::from_secs(16))
         .unwrap();
-    assert_eq!(seen.len(), 2);
-    assert!(seen[0]
-        .to_ascii_lowercase()
-        .contains("authorization: bearer secret-token"));
-    assert!(!seen[1].to_ascii_lowercase().contains("authorization:"));
+    assert_eq!(seen.len(), 5);
+    // The probe and every git request on the gateway prefix carry the credential.
+    for request in &seen[..4] {
+        assert!(request
+            .to_ascii_lowercase()
+            .contains("authorization: bearer secret-token"));
+    }
+    assert!(!seen[4].to_ascii_lowercase().contains("authorization:"));
     assert!(!elsewhere[0].to_ascii_lowercase().contains("authorization:"));
 }
 
@@ -140,7 +176,31 @@ fn child_clone() {
         prefix: prefix.clone(),
         token: Arc::new(RwLock::new(Some("secret-token".into()))),
     });
-    super::super::clone(&format!("{prefix}o/r.git"), Some(&dest)).unwrap();
+    let platform = prefix.split("/api/v1/").next().unwrap();
+    let client = crate::client::Client::for_base_url_with_scheme(
+        format!("{platform}/api/v1/").parse().unwrap(),
+        Some("secret-token".into()),
+        crate::client::AuthScheme::FjordBearer,
+    )
+    .unwrap()
+    .with_config(crate::config::hosts::Host {
+        fjord_account: Some(crate::config::hosts::FjordAccount {
+            platform_url: platform.into(),
+            default_instance_id: Some("one".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(super::super::gateway_clone::clone_inner(
+            &client,
+            "o/r",
+            "fallback".into(),
+            Some(&dest),
+            true,
+        ))
+        .unwrap();
 }
 
 #[test]
