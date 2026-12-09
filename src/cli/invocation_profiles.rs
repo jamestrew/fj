@@ -18,6 +18,18 @@ pub(super) async fn run(
     account: Option<Account>,
     global: Option<&str>,
 ) -> Result<()> {
+    let git_get = matches!(&cmd.command, AuthSub::GitCredential(a)
+        if matches!(a.operation, super::auth_git_credential::Operation::Get));
+    let result = dispatch(cmd, account, global).await;
+    // Git treats a failing helper as "no answer" and tries the next one, which could
+    // authenticate as another account; `quit=1` makes every refusal final.
+    if git_get && result.is_err() && !std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+        println!("quit=1");
+    }
+    result
+}
+
+async fn dispatch(cmd: AuthCmd, account: Option<Account>, global: Option<&str>) -> Result<()> {
     let hosts = Hosts::load()?;
     let canonical = account
         .as_ref()
@@ -95,13 +107,15 @@ pub(super) async fn run(
                 AuthSub::Refresh(a) => a.host.as_deref(),
                 AuthSub::Session(a) => a.host.as_deref(),
                 AuthSub::SetupGit(a) => a.host.as_deref(),
+                AuthSub::GitCredential(a) => Some(a.host.as_str()),
                 _ => None,
             };
             let maintenance = matches!(
                 command,
                 AuthSub::Logout(_) | AuthSub::Token(_) | AuthSub::Refresh(_) | AuthSub::Session(_)
             );
-            let guarded = maintenance || matches!(command, AuthSub::SetupGit(_));
+            let guarded =
+                maintenance || matches!(command, AuthSub::SetupGit(_) | AuthSub::GitCredential(_));
             let explicit = local.or(global);
             let target = if !guarded
                 || matches!(command, AuthSub::Logout(_))
@@ -113,8 +127,13 @@ pub(super) async fn run(
                 Some(hosts.resolve_host(explicit)?)
             };
             let profiled = target.is_some_and(|h| profiles::has_profiles(&hosts, h));
-            if matches!(command, AuthSub::SetupGit(_)) && profiled {
-                return Err(anyhow!("profiled hosts cannot use the fj git helper; remove it with git config --global --unset-all credential.https://HOST.helper and configure a standard Git credential helper"));
+            if matches!(command, AuthSub::SetupGit(_) | AuthSub::GitCredential(_)) && profiled {
+                let platform = target
+                    .and_then(|h| hosts.hosts.get(h)?.fjord_account.as_ref())
+                    .map(|a| a.platform_url.as_str());
+                return Err(anyhow!(super::auth_gateway_setup::profiled_refusal(
+                    platform, target
+                )));
             }
             // Token export without --account stays refused: a stale Git credential helper runs exactly that.
             if maintenance

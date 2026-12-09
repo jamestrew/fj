@@ -35,6 +35,8 @@ pub enum AuthSub {
     Session(SessionArgs),
     /// Install a git credential helper that uses fj's stored token.
     SetupGit(SetupGitArgs),
+    #[command(hide = true)]
+    GitCredential(super::auth_git_credential::Args),
     /// Organize hosts into named groups (a label only; auth is unaffected).
     Group(auth_group::GroupCmd),
     /// Store credentials for a reverse proxy that guards the forge with HTTP
@@ -184,6 +186,7 @@ pub async fn run(cmd: AuthCmd, global_host: Option<&str>) -> Result<()> {
             };
             auth_setup_git::setup_git(args)
         }
+        AuthSub::GitCredential(args) => super::auth_git_credential::run(args).await,
         AuthSub::Group(cmd) => auth_group::run(cmd, global_host),
         AuthSub::Proxy(mut args) => {
             args.host = effective_host(args.host, global_host);

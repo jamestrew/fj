@@ -9,18 +9,19 @@ use crate::config::hosts::Hosts;
 pub(crate) fn setup_git(args: super::auth::SetupGitArgs) -> Result<()> {
     let hosts = Hosts::load()?;
     let host = hosts.resolve_host(args.host.as_deref())?.to_string();
-    validate_hostname(&host)?;
     let cfg = hosts
         .hosts
         .get(&host)
         .cloned()
         .ok_or_else(|| anyhow!("host '{host}' not configured"))?;
     if matches!(cfg.auth_kind, crate::config::hosts::AuthKind::FjordAccount) {
-        return Err(anyhow!(
-            "`fj auth setup-git` is for Forgejo PAT hosts. Fjord Account git credential \
-             helpers are not yet implemented (git pushes don't currently flow through the gateway)."
-        ));
+        let platform = cfg
+            .fjord_account
+            .as_ref()
+            .ok_or_else(|| anyhow!("missing Fjord Account configuration"))?;
+        return super::auth_gateway_setup::install(&host, &platform.platform_url, args.dry_run);
     }
+    validate_hostname(&host)?;
     if let Some(u) = cfg.user.as_deref() {
         validate_username(u)?;
     }
