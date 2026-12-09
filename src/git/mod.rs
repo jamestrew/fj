@@ -1,3 +1,4 @@
+pub(crate) mod gateway;
 pub mod pinned;
 pub mod remote;
 
@@ -15,9 +16,9 @@ pub use remote::{parse_remote, RemoteRepo};
 /// [`note_fjord_host`]; read by [`command`] and the error hints below.
 static FJORD_HOST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
-/// Record that this command talks to a Fjord Account host (fj#222). fj gives
-/// git no credential for such a host: the gateway has no git route yet, and a
-/// device never holds a forge token. Every `git` fj spawns afterwards runs with
+/// Record that this command talks to a Fjord Account host (fj#222). A
+/// device never holds a forge token, so the only credential fj can give git is
+/// the platform Bearer, and only for a gateway remote (see [`gateway`]). Every `git` fj spawns afterwards runs with
 /// terminal prompts off, so a fetch, push or clone that needs a credential
 /// fails at once instead of waiting on a username prompt, and its failure
 /// carries [`fjord_git_hint`].
@@ -87,6 +88,9 @@ fn hint_for(fjord_host: Option<&str>, args: &[&str], stderr: Option<&str>) -> St
 }
 
 fn hint_suffix(args: &[&str], stderr: Option<&str>) -> String {
+    if is_network_op(args) && gateway::is_gateway(args) {
+        return gateway::hint(stderr);
+    }
     hint_for(FJORD_HOST.get().map(String::as_str), args, stderr)
 }
 
@@ -110,7 +114,9 @@ pub(crate) fn command() -> Command {
 /// Spawn `git` synchronously and surface the exit status as an error.
 pub fn run(args: &[&str]) -> Result<()> {
     let _foreground = crate::interrupt::ForegroundChild::enter();
-    let status = command()
+    let mut cmd = command();
+    gateway::configure(&mut cmd, None, args);
+    let status = cmd
         .args(args)
         .status()
         .with_context(|| "spawning git (is it installed and on PATH?)")?;
@@ -216,16 +222,20 @@ pub fn working_tree_status() -> Option<(bool, usize)> {
 /// non-zero (surfacing stderr). Caller must ensure no `-`-leading arg is
 /// passed from untrusted input (see `reject_dash_lead`).
 pub fn output(args: &[&str]) -> Result<String> {
-    let out = command()
+    let mut cmd = command();
+    gateway::configure(&mut cmd, None, args);
+    let out = cmd
         .args(args)
         .output()
         .with_context(|| "spawning git (is it installed and on PATH?)")?;
     if !out.status.success() {
-        bail!(
-            "git {} failed: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let hint = if is_network_op(args) && gateway::is_gateway(args) {
+            hint_suffix(args, Some(&stderr))
+        } else {
+            String::new()
+        };
+        bail!("git {} failed: {}{}", args.join(" "), stderr.trim(), hint);
     }
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
 }
@@ -282,7 +292,9 @@ pub fn rev_exists(rev: &str) -> bool {
 pub fn push(remote: &str, branch: &str) -> Result<()> {
     reject_dash_lead("remote", remote)?;
     reject_dash_lead("branch name", branch)?;
-    let out = command()
+    let mut cmd = command();
+    gateway::configure(&mut cmd, None, &["push", remote, branch]);
+    let out = cmd
         .args(["push", remote, branch])
         .output()
         .with_context(|| "spawning git push")?;
@@ -299,7 +311,7 @@ pub fn push(remote: &str, branch: &str) -> Result<()> {
     bail!(
         "git push {remote} {branch} failed: {}{}",
         stderr.trim(),
-        hint_suffix(&["push"], Some(&stderr))
+        hint_suffix(&["push", remote], Some(&stderr))
     );
 }
 
@@ -508,6 +520,7 @@ impl Repo {
 
     fn command(&self, args: &[&str]) -> Command {
         let mut c = command();
+        gateway::configure(&mut c, Some(self.dir.as_ref()), args);
         c.arg("-C").arg(&self.dir).args(args);
         c
     }
@@ -676,7 +689,7 @@ impl Repo {
         bail!(
             "git push {remote} {branch} failed: {}{}",
             stderr.trim(),
-            hint_suffix(&["push"], Some(&stderr))
+            hint_suffix(&["push", remote], Some(&stderr))
         );
     }
 }
