@@ -120,7 +120,9 @@ plugin if it collides is the workaround.
 installs a credential helper so that `git push` to your Forgejo host
 authenticates via your stored token, no `~/.netrc` needed. For Fjord Account
 gateway remotes, plain git requires Git 2.46 or newer; fj commands also work
-with older Git versions. Profiled hosts cannot use the fj helper.
+with older Git versions. When the operator enables gateway git, clone, create
+with `--clone`, and fork with `--clone` use it when available and otherwise use
+the forge URL. Profiled hosts cannot use the fj helper.
 
 ## How do I see what `fj` is sending?
 
@@ -205,5 +207,5 @@ needs Forgejo 17+ or Gitea 1.26+; elsewhere they print the run
 URL. See `docs/compatibility.md` for the full table.
 
 routes. Those are not available for hosts logged in through a Fjord Account
-gateway, which only proxies `/api/v1`; use a host with a personal access token
+gateway, which does not proxy web routes; use a host with a personal access token
 for those commands.

@@ -171,8 +171,9 @@ Limitations, surfaced to the user rather than hidden:
 
 - The Actions API is flavor and version dependent. A withheld or missing route
   produces a message that names the server, the limitation, and the run URL.
-- A Fjord Account gateway only proxies `/api/v1`, so the credential-free web
-  fallback is refused there.
+- A Fjord Account gateway proxies `/api/v1`, so the credential-free web fallback
+  is refused there. When the operator enables gateway git, clone, create with
+  `--clone`, and fork with `--clone` use it when available, otherwise the forge URL.
 - A 403 on rerun or cancel is reported as a permission denial, distinct from a
   missing route.
 

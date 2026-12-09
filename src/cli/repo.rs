@@ -437,7 +437,7 @@ async fn clone(args: CloneArgs, host: Option<&str>) -> Result<()> {
     let client = Client::connect(host)?;
     let repo = api::repo::get(&client, owner, name).await?;
     let url = clone_url(&client, repo.ssh_url, repo.clone_url);
-    git::clone(&url, args.dir.as_deref())
+    git::gateway_clone::clone(&client, &repo.full_name, url, args.dir.as_deref()).await
 }
 
 #[cfg_attr(coverage_nightly, coverage(off))]
@@ -469,7 +469,7 @@ async fn create(args: CreateArgs, host: Option<&str>) -> Result<()> {
     println!("{}", repo.html_url);
     if args.clone {
         let url = clone_url(&client, repo.ssh_url.clone(), repo.clone_url.clone());
-        git::clone(&url, None)?;
+        git::gateway_clone::clone(&client, &repo.full_name, url, None).await?;
     }
     if args.web {
         web::open(&repo.html_url)?;
@@ -492,7 +492,7 @@ async fn fork(args: ForkArgs, host: Option<&str>) -> Result<()> {
     println!("{}", r.html_url);
     if args.clone {
         let url = clone_url(&ctx.client, r.ssh_url, r.clone_url);
-        git::clone(&url, None)?;
+        git::gateway_clone::clone(&ctx.client, &r.full_name, url, None).await?;
     }
     Ok(())
 }
