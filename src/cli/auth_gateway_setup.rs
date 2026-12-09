@@ -37,10 +37,12 @@ fn helper(host: &str) -> String {
 
 /// Why a profiled host cannot use the helper, naming the entry to remove.
 /// A Fjord Account's helper is scoped to the gateway path, not the host.
-pub(super) fn profiled_refusal(platform: Option<&str>) -> String {
-    let url = platform
-        .and_then(|p| scope(p).ok())
-        .unwrap_or_else(|| "https://HOST".into());
+pub(super) fn profiled_refusal(platform: Option<&str>, host: Option<&str>) -> String {
+    let url = match (platform, host) {
+        (Some(p), _) => scope(p).unwrap_or_else(|_| "https://HOST".into()),
+        (None, Some(h)) => format!("https://{h}"),
+        (None, None) => "https://HOST".into(),
+    };
     format!("profiled hosts cannot use the fj git helper; remove it with git config --global --unset-all credential.{url}.helper and configure a standard Git credential helper")
 }
 
@@ -52,11 +54,13 @@ pub(super) fn install(host: &str, platform: &str, dry_run: bool) -> Result<()> {
     let value = helper(host);
     // Same restriction as fj's own git: a redirect must not carry the bearer off the gateway.
     let redirect_key = format!("http.{scope}.followRedirects");
+    // The restrictions go in before the helper, so an interrupted setup never leaves
+    // a bearer helper active without them.
     let commands: Vec<Vec<&str>> = vec![
+        vec!["--replace-all", &redirect_key, "false"],
+        vec!["--replace-all", &path_key, "true"],
         vec!["--replace-all", &key, ""],
         vec!["--add", &key, &value],
-        vec!["--replace-all", &path_key, "true"],
-        vec!["--replace-all", &redirect_key, "false"],
     ];
     for args in commands {
         if dry_run {

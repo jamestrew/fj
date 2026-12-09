@@ -119,8 +119,15 @@ pub(super) async fn run(
                 let platform = target
                     .and_then(|h| hosts.hosts.get(h)?.fjord_account.as_ref())
                     .map(|a| a.platform_url.as_str());
+                // Git treats a failing helper as "no answer" and tries the next one;
+                // `quit=1` makes the refusal final.
+                if matches!(&command, AuthSub::GitCredential(a) if matches!(a.operation, super::auth_git_credential::Operation::Get))
+                    && !std::io::IsTerminal::is_terminal(&std::io::stdout())
+                {
+                    println!("quit=1");
+                }
                 return Err(anyhow!(super::auth_gateway_setup::profiled_refusal(
-                    platform
+                    platform, target
                 )));
             }
             // Token export without --account stays refused: a stale Git credential helper runs exactly that.

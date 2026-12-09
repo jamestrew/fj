@@ -63,12 +63,14 @@ fn setup_is_idempotent_in_global_config() {
     let redirects = "http.https://example.org/mount/api/v1/forge-gateway.followRedirects";
     assert_eq!(String::from_utf8(get(redirects).stdout).unwrap(), "false\n");
     // The profile refusal names the entry setup wrote, so removing it works.
-    let refusal = profiled_refusal(Some("https://example.org/mount"));
+    let refusal = profiled_refusal(Some("https://example.org/mount"), None);
     assert!(
         refusal.contains(&format!("--unset-all {scope}.helper ")),
         "{refusal}"
     );
-    assert!(profiled_refusal(None).contains("credential.https://HOST.helper"));
+    assert!(profiled_refusal(None, Some("git.example"))
+        .contains("credential.https://git.example.helper"));
+    assert!(profiled_refusal(None, None).contains("credential.https://HOST.helper"));
 }
 
 #[test]
