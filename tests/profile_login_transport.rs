@@ -91,3 +91,28 @@ async fn named_login_uses_explicit_url_without_changing_stored_transport() {
         );
     }
 }
+
+#[tokio::test]
+async fn implicit_current_host_keeps_its_stored_transport() {
+    let forge = MockServer::start().await;
+    let other = MockServer::start().await;
+    let host = format!("localhost:{}", forge.address().port());
+    let key = format!("https://{host}");
+    server(&forge, "tok-a", "qa-a").await;
+    let dir = support::config(&forge, &other);
+    std::fs::write(
+        dir.path().join("fj/hosts.toml"),
+        format!("current = '{key}'\n[hosts.'{key}']\nweb_url = 'http://{host}'\n"),
+    )
+    .unwrap();
+    let out = call(
+        dir.path(),
+        &["--account", "qa-a", "auth", "login", "--token", "tok-a"],
+    )
+    .await;
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

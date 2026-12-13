@@ -38,11 +38,12 @@ async fn dispatch(cmd: AuthCmd, account: Option<Account>, global: Option<&str>) 
     let selected = canonical.as_deref();
     match cmd.command {
         AuthSub::Login(mut args) if selected.is_some() => {
+            let supplied = args.host.is_some() || global.is_some();
             args.host = args
                 .host
                 .or_else(|| global.map(str::to_string))
                 .or_else(|| hosts.current.clone());
-            login(args, selected.unwrap()).await
+            login(args, selected.unwrap(), supplied).await
         }
         AuthSub::Switch(args) if selected.is_some() => {
             let key = crate::config::metadata::input_key(&hosts, &args.host)?
@@ -153,7 +154,7 @@ async fn dispatch(cmd: AuthCmd, account: Option<Account>, global: Option<&str>) 
         }
     }
 }
-async fn login(mut args: LoginArgs, account: &str) -> Result<()> {
+async fn login(mut args: LoginArgs, account: &str, supplied: bool) -> Result<()> {
     if args.fjord {
         let platform = crate::fjord::normalize_platform_url(
             args.platform_url
@@ -219,8 +220,9 @@ async fn login(mut args: LoginArgs, account: &str) -> Result<()> {
         ));
     }
     let token = auth_login::read_token(&args)?;
+    // A URL the user supplied picks the transport for this check only; the stored URL is kept.
     let mut probe = config.clone();
-    crate::config::metadata::apply_transport(&mut probe, Some(input))?;
+    crate::config::metadata::apply_transport(&mut probe, supplied.then_some(input))?;
     let user = verify(&name, &probe, &token, account).await?;
     profiles::store(&name, &user, &token, config)?;
     println!("Saved verified PAT profile [redacted]; legacy credentials retained");
