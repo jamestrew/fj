@@ -70,7 +70,7 @@ pub(crate) fn resolve_key(hosts: &Hosts, key: Option<&str>) -> Result<ResolvedHo
 }
 
 fn resolve_target(hosts: &Hosts, host_flag: Option<&str>, explicit: bool) -> Result<ResolvedHost> {
-    let is_stored_key = host_flag.is_some_and(|raw| hosts.hosts.contains_key(raw));
+    let is_stored_key = host_flag.is_some_and(|raw| hosts.hosts.contains_key(raw.trim()));
     let requested = host_flag
         .filter(|_| explicit)
         .map(crate::config::metadata::host_input)

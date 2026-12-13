@@ -1,4 +1,4 @@
-use super::{existing_key, input_key, Hosts};
+use super::{apply_transport, existing_key, input_key, Host, Hosts};
 
 fn hosts(keys: &[&str]) -> Hosts {
     let mut hosts = Hosts::default();
@@ -94,4 +94,24 @@ fn url_key_resolves_all_host_forms_and_rejects_ambiguity() {
     );
     let ambiguous = hosts(&["https://platform.example", "http://platform.example"]);
     assert!(input_key(&ambiguous, "platform.example").is_err());
+}
+
+#[test]
+fn stored_key_input_carries_no_transport_even_with_whitespace() {
+    let mut hosts = Hosts::default();
+    hosts.hosts.insert(
+        "https://forge.example".into(),
+        Host {
+            web_url: Some("http://forge.example".into()),
+            ..Default::default()
+        },
+    );
+    for input in ["https://forge.example", " https://forge.example\n"] {
+        let mut config = hosts.hosts["https://forge.example"].clone();
+        apply_transport(&hosts, &mut config, Some(input)).unwrap();
+        assert_eq!(config.web_url.as_deref(), Some("http://forge.example"));
+    }
+    let mut config = hosts.hosts["https://forge.example"].clone();
+    apply_transport(&hosts, &mut config, Some("https://other.example")).unwrap();
+    assert_eq!(config.web_url.as_deref(), Some("https://other.example"));
 }

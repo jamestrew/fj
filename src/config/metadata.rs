@@ -139,7 +139,7 @@ pub fn input_key(hosts: &Hosts, input: &str) -> Result<Option<String>> {
 /// Apply an invocation's explicit URL to a temporary PAT configuration. An input
 /// that is exactly a stored host key names that entry and carries no transport.
 pub fn apply_transport(hosts: &Hosts, config: &mut Host, input: Option<&str>) -> Result<()> {
-    let input = input.filter(|i| !hosts.hosts.contains_key(*i));
+    let input = input.filter(|i| !hosts.hosts.contains_key(i.trim()));
     if config.auth_kind == AuthKind::Pat {
         if let Some(url) = input.map(host_input).transpose()?.and_then(|(_, url)| url) {
             config.web_url = Some(url);
