@@ -29,3 +29,31 @@ fn authority_folds_case_but_mount_paths_stay_exact() {
     let twins = hosts(&["FORGE.EXAMPLE", "Forge.example"]);
     assert!(existing_key(&twins, "forge.example").is_err());
 }
+
+#[test]
+fn url_host_forms_find_the_stored_key() {
+    let configured = hosts(&["commons.fjord.host", "forge.example/Forge"]);
+    for input in [
+        "commons.fjord.host",
+        "https://commons.fjord.host",
+        "http://commons.fjord.host",
+        "https://commons.fjord.host/",
+        "commons.fjord.host/",
+        "http://commons.fjord.host/",
+    ] {
+        assert_eq!(
+            existing_key(&configured, input).unwrap().as_deref(),
+            Some("commons.fjord.host")
+        );
+        assert_eq!(
+            configured.resolve_host(Some(input)).unwrap(),
+            "commons.fjord.host"
+        );
+    }
+    assert_eq!(
+        existing_key(&configured, "http://forge.example/Forge/")
+            .unwrap()
+            .as_deref(),
+        Some("forge.example/Forge")
+    );
+}

@@ -468,7 +468,9 @@ fn clone_remote(explicit_repo: bool, remote: Option<&RemoteRepo>) -> Option<&Rem
 fn resolve_target(host_flag: Option<&str>, remote: Option<&RemoteRepo>) -> Result<Target> {
     let hosts = Hosts::load()?;
     let key = match (host_flag, remote) {
-        (Some(h), _) => Some(metadata::existing_key(&hosts, h)?.unwrap_or_else(|| h.to_string())),
+        (Some(h), _) => {
+            Some(metadata::existing_key(&hosts, h)?.unwrap_or(metadata::host_input(h)?.0))
+        }
         (None, Some(r)) => Some(metadata::route_selected(&hosts, &r.host)?),
         (None, None) => hosts.resolve_host(None).ok().map(str::to_string),
     };

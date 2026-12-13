@@ -76,6 +76,7 @@ pub fn resolve_repo(
     explicit_repo: Option<&str>,
     explicit_host: Option<&str>,
 ) -> Result<RepoContext> {
+    let requested_host = explicit_host;
     // One configuration for the whole command: routing, the client, the browser
     // base and the default host all read this value, so a second terminal's
     // `auth switch` cannot make them disagree (CLS-1264).
@@ -124,7 +125,7 @@ pub fn resolve_repo(
             }
         })
         .transpose()?;
-    let client = Client::connect_with(&configured, client_host.as_deref())?;
+    let client = Client::connect_with(&configured, requested_host.or(client_host.as_deref()))?;
     let host = client.host().to_string();
     // The browser base comes from the configuration the client connected with.
     let web_base = web_base_url(&host, client.config())?;

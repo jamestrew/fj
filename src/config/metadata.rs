@@ -3,7 +3,34 @@ use super::{
     hosts::{AuthKind, Host, Hosts},
     profiles,
 };
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
+
+/// Split a command-line host into its stored key and an optional explicit URL.
+/// A bare host uses the stored web URL, while a supplied scheme selects the
+/// request transport for this invocation.
+pub fn host_input(raw: &str) -> Result<(String, Option<String>)> {
+    let raw = raw.trim().trim_end_matches('/');
+    if !raw.contains("://") {
+        return Ok((raw.to_string(), None));
+    }
+    let url = url::Url::parse(raw).with_context(|| format!("invalid host URL '{raw}'"))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(anyhow!("host URL must use http or https"));
+    }
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(anyhow!(
+            "host URL must not contain credentials, query, or fragment"
+        ));
+    }
+    let mut key = crate::git::remote::authority(url.as_str())
+        .ok_or_else(|| anyhow!("host URL has no host"))?;
+    key.push_str(url.path().trim_end_matches('/'));
+    Ok((key, Some(url.as_str().trim_end_matches('/').to_string())))
+}
 pub fn apply(hosts: &Hosts, name: &str, config: &mut Host, account: Option<&str>) -> Result<()> {
     let canonical = account.map(profiles::canonical).transpose()?;
     let profile = profiles::selection(hosts, name, canonical.as_deref())?;
@@ -70,6 +97,8 @@ pub fn mute_scope(name: &str, config: Option<&Host>, legacy: String) -> Result<S
 /// authority folds case (older releases stored mixed-case hosts); a mount path
 /// is case-sensitive. Several folded matches are ambiguous and refused.
 pub fn existing_key(hosts: &Hosts, key: &str) -> Result<Option<String>> {
+    let normalized = host_input(key)?.0;
+    let key = normalized.as_str();
     if hosts.hosts.contains_key(key) {
         return Ok(Some(key.to_string()));
     }
