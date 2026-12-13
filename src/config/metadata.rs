@@ -118,7 +118,32 @@ pub fn input_key(hosts: &Hosts, input: &str) -> Result<Option<String>> {
         return Ok(Some(key));
     }
     let (normalized, _) = host_input(input)?;
-    existing_key(hosts, &normalized)
+    if let Some(key) = existing_key(hosts, &normalized)? {
+        return Ok(Some(key));
+    }
+    let fold = |k: &str| match k.split_once('/') {
+        Some((authority, path)) => format!("{}/{path}", authority.to_ascii_lowercase()),
+        None => k.to_ascii_lowercase(),
+    };
+    let wanted = fold(&normalized);
+    let mut matches = hosts
+        .hosts
+        .keys()
+        .filter(|key| host_input(key).is_ok_and(|(stored, _)| fold(&stored) == wanted));
+    match (matches.next(), matches.next()) {
+        (Some(_), Some(_)) => Err(anyhow!("host '{input}' is configured under several forms")),
+        (key, _) => Ok(key.cloned()),
+    }
+}
+
+/// Apply an invocation's explicit URL to a temporary PAT configuration.
+pub fn apply_transport(config: &mut Host, input: Option<&str>) -> Result<()> {
+    if config.auth_kind == AuthKind::Pat {
+        if let Some(url) = input.map(host_input).transpose()?.and_then(|(_, url)| url) {
+            config.web_url = Some(url);
+        }
+    }
+    Ok(())
 }
 
 /// Resolve an inferred clone host using only the selected account's destination.

@@ -304,7 +304,7 @@ async fn refresh(mut args: RefreshArgs, global_host: Option<&str>) -> Result<()>
     args.host = effective_host(args.host, global_host);
     let hosts = Hosts::load()?;
     let host = hosts.resolve_host(args.host.as_deref())?.to_string();
-    let cfg = hosts
+    let mut cfg = hosts
         .hosts
         .get(&host)
         .cloned()
@@ -363,6 +363,7 @@ async fn refresh(mut args: RefreshArgs, global_host: Option<&str>) -> Result<()>
 
     let allow_generic_env =
         generic_env_allowed_for_resolved_host(&hosts, &host, args.host.as_deref());
+    crate::config::metadata::apply_transport(&mut cfg, args.host.as_deref())?;
     let proxy = crate::client::proxy_credential_for_host(&host, &cfg, allow_generic_env)?;
     let probe = build_probe_client(&host, &cfg, &token, proxy)?;
     let me = api::user::current(&probe)
@@ -540,7 +541,7 @@ fn logout(mut args: LogoutArgs, global_host: Option<&str>) -> Result<()> {
     args.host = effective_host(args.host, global_host);
     let mut hosts = Hosts::load()?;
     let target = match args.host {
-        Some(h) => h,
+        Some(h) => hosts.resolve_host(Some(&h))?.to_string(),
         None => {
             if hosts.hosts.len() != 1 {
                 return Err(anyhow!(
@@ -597,7 +598,8 @@ fn list() -> Result<()> {
 
 fn switch(args: SwitchArgs) -> Result<()> {
     let mut hosts = Hosts::load()?;
-    hosts.set_current(&args.host)?;
+    let host = hosts.resolve_host(Some(&args.host))?.to_string();
+    hosts.set_current(&host)?;
     hosts.save()?;
     println!("✓ Default host is now {}", args.host);
     Ok(())

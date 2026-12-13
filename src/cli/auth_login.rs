@@ -98,7 +98,7 @@ async fn login_pat(args: LoginArgs) -> Result<()> {
     let (hostname, web_url) = normalize_pat_host(&host_input)?;
     // Log in under the stored key (a legacy mixed-case one) rather than add a second entry.
     let existing = Hosts::load()?;
-    let hostname = crate::config::metadata::existing_key(&existing, &hostname)?.unwrap_or(hostname);
+    let hostname = crate::config::metadata::input_key(&existing, &host_input)?.unwrap_or(hostname);
     if crate::config::profiles::has_profiles(&existing, &hostname) {
         return Err(anyhow!("profiled host: use auth login --account"));
     }

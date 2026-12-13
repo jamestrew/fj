@@ -70,3 +70,28 @@ fn stored_url_keys_are_not_rewritten() {
         assert_eq!(configured.resolve_host(Some(key)).unwrap(), key);
     }
 }
+
+#[test]
+fn url_key_resolves_all_host_forms_and_rejects_ambiguity() {
+    let configured = hosts(&["https://Platform.Example/Mount"]);
+    for input in [
+        "platform.example/Mount",
+        "https://platform.example/Mount/",
+        "http://platform.example/Mount",
+    ] {
+        assert_eq!(
+            input_key(&configured, input).unwrap().as_deref(),
+            Some("https://Platform.Example/Mount")
+        );
+        assert_eq!(
+            configured.resolve_host(Some(input)).unwrap(),
+            "https://Platform.Example/Mount"
+        );
+    }
+    assert_eq!(
+        input_key(&configured, "platform.example/mount").unwrap(),
+        None
+    );
+    let ambiguous = hosts(&["https://platform.example", "http://platform.example"]);
+    assert!(input_key(&ambiguous, "platform.example").is_err());
+}
