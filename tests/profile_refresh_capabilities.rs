@@ -72,3 +72,48 @@ async fn pat_refresh_publishes_upgraded_server_capabilities() {
         }
     }
 }
+
+#[tokio::test]
+async fn explicit_url_controls_legacy_and_profile_refresh_transport() {
+    let forge = MockServer::start().await;
+    let other = MockServer::start().await;
+    let uri = forge.uri();
+    let host = uri.trim_start_matches("http://").to_string();
+    server(&forge, "tok-a", "qa-a").await;
+    for profile in [false, true] {
+        let dir = support::config(&forge, &other);
+        let file = dir.path().join("fj/hosts.toml");
+        std::fs::write(
+            &file,
+            format!("current = '{host}'\n[hosts.'{host}']\nweb_url = 'https://{host}'\n"),
+        )
+        .unwrap();
+        if profile {
+            std::fs::write(
+                &file,
+                format!("current = '{host}'\n[hosts.'{host}']\nweb_url = '{uri}'\n"),
+            )
+            .unwrap();
+            login(dir.path(), &host, "qa-a", "tok-a").await;
+            let mut config: toml::Value = std::fs::read_to_string(&file).unwrap().parse().unwrap();
+            config["hosts"][&host]["web_url"] = format!("https://{host}").into();
+            std::fs::write(&file, toml::to_string(&config).unwrap()).unwrap();
+        }
+        let mut args = vec!["--host", uri.as_str()];
+        if profile {
+            args.extend(["--account", "qa-a"]);
+        }
+        args.extend(["auth", "refresh", "--token", "tok-a"]);
+        let result = call(dir.path(), &args).await;
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let saved: toml::Value = std::fs::read_to_string(&file).unwrap().parse().unwrap();
+        assert_eq!(
+            saved["hosts"][&host]["web_url"].as_str(),
+            Some(format!("https://{host}").as_str())
+        );
+    }
+}

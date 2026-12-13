@@ -98,7 +98,7 @@ async fn login_pat(args: LoginArgs) -> Result<()> {
     let (hostname, web_url) = normalize_pat_host(&host_input)?;
     // Log in under the stored key (a legacy mixed-case one) rather than add a second entry.
     let existing = Hosts::load()?;
-    let hostname = crate::config::metadata::existing_key(&existing, &hostname)?.unwrap_or(hostname);
+    let hostname = crate::config::metadata::input_key(&existing, &host_input)?.unwrap_or(hostname);
     if crate::config::profiles::has_profiles(&existing, &hostname) {
         return Err(anyhow!("profiled host: use auth login --account"));
     }
@@ -111,17 +111,17 @@ async fn login_pat(args: LoginArgs) -> Result<()> {
 
     // Verify before persisting: never store a token we can't actually use.
     let mut hosts = Hosts::load()?;
-    let mut host = pat_host_entry(
-        hosts.hosts.get(&hostname),
-        None,
-        git_protocol,
-        web_url.clone(),
-    );
+    let stored = hosts.hosts.get(&hostname);
+    let kept_url = stored.map_or_else(|| web_url.clone(), |h| h.web_url.clone());
+    let mut host = pat_host_entry(stored, None, git_protocol, kept_url);
+    let mut probe_host = host.clone();
+    crate::config::metadata::apply_transport(&hosts, &mut probe_host, Some(&host_input))?;
     // A reverse proxy configured with `fj auth proxy` before this login has
     // to be answered for the verification request to reach the forge at all.
     let allow_generic_env = hosts.current.as_deref().is_none_or(|c| c == hostname);
-    let proxy = crate::client::proxy_credential_for_host(&hostname, &host, allow_generic_env)?;
-    let probe_client = build_probe_client(&hostname, &host, &token, proxy)?;
+    let proxy =
+        crate::client::proxy_credential_for_host(&hostname, &probe_host, allow_generic_env)?;
+    let probe_client = build_probe_client(&hostname, &probe_host, &token, proxy)?;
     let me = api::user::current(&probe_client)
         .await
         .context("verifying token against /api/v1/user")?;

@@ -3,7 +3,34 @@ use super::{
     hosts::{AuthKind, Host, Hosts},
     profiles,
 };
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
+
+/// Split a command-line host into its stored key and an optional explicit URL.
+/// A bare host uses the stored web URL, while a supplied scheme selects the
+/// request transport for this invocation.
+pub fn host_input(raw: &str) -> Result<(String, Option<String>)> {
+    let raw = raw.trim().trim_end_matches('/');
+    if !raw.contains("://") {
+        return Ok((raw.to_string(), None));
+    }
+    let url = url::Url::parse(raw).with_context(|| format!("invalid host URL '{raw}'"))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(anyhow!("host URL must use http or https"));
+    }
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(anyhow!(
+            "host URL must not contain credentials, query, or fragment"
+        ));
+    }
+    let mut key = crate::git::remote::authority(url.as_str())
+        .ok_or_else(|| anyhow!("host URL has no host"))?;
+    key.push_str(url.path().trim_end_matches('/'));
+    Ok((key, Some(url.as_str().trim_end_matches('/').to_string())))
+}
 pub fn apply(hosts: &Hosts, name: &str, config: &mut Host, account: Option<&str>) -> Result<()> {
     let canonical = account.map(profiles::canonical).transpose()?;
     let profile = profiles::selection(hosts, name, canonical.as_deref())?;
@@ -83,6 +110,42 @@ pub fn existing_key(hosts: &Hosts, key: &str) -> Result<Option<String>> {
         (Some(_), Some(_)) => Err(anyhow!("host '{key}' is configured under several casings")),
         (name, _) => Ok(name.cloned()),
     }
+}
+
+/// Resolve a command-line host while preserving full URL keys already on disk.
+pub fn input_key(hosts: &Hosts, input: &str) -> Result<Option<String>> {
+    if let Some(key) = existing_key(hosts, input)? {
+        return Ok(Some(key));
+    }
+    let (normalized, _) = host_input(input)?;
+    if let Some(key) = existing_key(hosts, &normalized)? {
+        return Ok(Some(key));
+    }
+    let fold = |k: &str| match k.split_once('/') {
+        Some((authority, path)) => format!("{}/{path}", authority.to_ascii_lowercase()),
+        None => k.to_ascii_lowercase(),
+    };
+    let wanted = fold(&normalized);
+    let mut matches = hosts
+        .hosts
+        .keys()
+        .filter(|key| host_input(key).is_ok_and(|(stored, _)| fold(&stored) == wanted));
+    match (matches.next(), matches.next()) {
+        (Some(_), Some(_)) => Err(anyhow!("host '{input}' is configured under several forms")),
+        (key, _) => Ok(key.cloned()),
+    }
+}
+
+/// Apply an invocation's explicit URL to a temporary PAT configuration. An input
+/// that is exactly a stored host key names that entry and carries no transport.
+pub fn apply_transport(hosts: &Hosts, config: &mut Host, input: Option<&str>) -> Result<()> {
+    let input = input.filter(|i| !hosts.hosts.contains_key(i.trim()));
+    if config.auth_kind == AuthKind::Pat {
+        if let Some(url) = input.map(host_input).transpose()?.and_then(|(_, url)| url) {
+            config.web_url = Some(url);
+        }
+    }
+    Ok(())
 }
 
 /// Resolve an inferred clone host using only the selected account's destination.

@@ -170,6 +170,13 @@ impl Client {
         Self::new(resolve_with(hosts, host_flag)?)
     }
 
+    pub(crate) fn connect_key_with(
+        hosts: &crate::config::hosts::Hosts,
+        key: Option<&str>,
+    ) -> Result<Self> {
+        Self::new(resolve::resolve_key(hosts, key)?)
+    }
+
     /// The host configuration this client connected with: the selected
     /// account's destination as resolved when the client was built, not a
     /// fresh read of `hosts.toml`.

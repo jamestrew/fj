@@ -62,16 +62,41 @@ pub fn resolve(host_flag: Option<&str>) -> Result<ResolvedHost> {
 /// that routes, connects and renders from one `Hosts` value cannot see a
 /// second terminal's `auth switch` half way through (CLS-1264).
 pub fn resolve_with(hosts: &Hosts, host_flag: Option<&str>) -> Result<ResolvedHost> {
+    resolve_target(hosts, host_flag, true)
+}
+
+pub(crate) fn resolve_key(hosts: &Hosts, key: Option<&str>) -> Result<ResolvedHost> {
+    resolve_target(hosts, key, false)
+}
+
+fn resolve_target(hosts: &Hosts, host_flag: Option<&str>, explicit: bool) -> Result<ResolvedHost> {
+    let is_stored_key = host_flag.is_some_and(|raw| hosts.hosts.contains_key(raw.trim()));
+    let requested = host_flag
+        .filter(|_| explicit)
+        .map(crate::config::metadata::host_input)
+        .transpose()?;
     let stored = host_flag
-        .map(|n| crate::config::metadata::existing_key(hosts, n))
+        .filter(|_| explicit)
+        .map(|input| crate::config::metadata::input_key(hosts, input))
         .transpose()?
         .flatten();
-    let host_flag = stored.as_deref().or(host_flag);
+    let host_flag = if explicit {
+        stored
+            .as_deref()
+            .or_else(|| requested.as_ref().map(|(name, _)| name.as_str()))
+    } else {
+        host_flag
+    };
     let (name, mut host_cfg) = if let Some(name) = host_flag {
-        let host_cfg = hosts.hosts.get(name).cloned().unwrap_or_else(|| Host {
+        let mut host_cfg = hosts.hosts.get(name).cloned().unwrap_or_else(|| Host {
             git_protocol: "https".into(),
             ..Default::default()
         });
+        if host_cfg.auth_kind == AuthKind::Pat && !is_stored_key {
+            if let Some(url) = requested.as_ref().and_then(|(_, url)| url.as_ref()) {
+                host_cfg.web_url = Some(url.clone());
+            }
+        }
         (name.to_string(), host_cfg)
     } else {
         let name = hosts.resolve_host(None)?.to_string();
@@ -98,11 +123,13 @@ pub fn resolve_with(hosts: &Hosts, host_flag: Option<&str>) -> Result<ResolvedHo
 /// explicit web URL so local HTTP, ports, and path-mounted instances survive
 /// login and refresh.
 pub(crate) fn build_base_url(hostname: &str, host: &Host) -> Result<Url> {
+    let (key, explicit_url) = crate::config::metadata::host_input(hostname)?;
     let base = host
         .web_url
         .as_deref()
         .map(str::to_string)
-        .unwrap_or_else(|| format!("https://{hostname}"));
+        .or(explicit_url)
+        .unwrap_or_else(|| format!("https://{key}"));
     let mut url = Url::parse(&base).with_context(|| format!("constructing URL for {base}"))?;
     let mut path = url.path().trim_end_matches('/').to_string();
     let api = api_base_path(host).trim_matches('/');
@@ -123,11 +150,13 @@ pub(crate) fn build_base_url(hostname: &str, host: &Host) -> Result<Url> {
 pub fn web_base_url(name: &str, host: &Host) -> Result<Option<Url>> {
     match host.auth_kind {
         AuthKind::Pat => {
+            let (key, explicit_url) = crate::config::metadata::host_input(name)?;
             let base = host
                 .web_url
                 .as_deref()
                 .map(str::to_string)
-                .unwrap_or_else(|| format!("https://{name}"));
+                .or(explicit_url)
+                .unwrap_or_else(|| format!("https://{key}"));
             let mut url =
                 Url::parse(&base).with_context(|| format!("constructing web URL for {base}"))?;
             let path = web_base_path(url.path());
@@ -161,7 +190,7 @@ fn web_base_path(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{build_base_url, resolve, resolve_with, web_base_url};
-    use crate::config::hosts::{AuthKind, FjordAccount, Host};
+    use crate::config::hosts::{AuthKind, FjordAccount, Host, Hosts};
     use std::sync::Mutex;
 
     static ENV_LOCK: Mutex<()> = Mutex::new(());
@@ -177,6 +206,37 @@ mod tests {
     fn build_base_url_defaults_to_api_v1_with_trailing_slash() {
         let url = build_base_url("git.example.com", &host_with_api_base(None)).unwrap();
         assert_eq!(url.as_str(), "https://git.example.com/api/v1/");
+    }
+
+    #[test]
+    fn explicit_host_forms_keep_the_supplied_scheme_and_trim_the_slash() {
+        let host = host_with_api_base(None);
+        for (input, expected) in [
+            ("commons.fjord.host", "https://commons.fjord.host/api/v1/"),
+            (
+                "https://commons.fjord.host",
+                "https://commons.fjord.host/api/v1/",
+            ),
+            (
+                "http://commons.fjord.host",
+                "http://commons.fjord.host/api/v1/",
+            ),
+            (
+                "https://commons.fjord.host/",
+                "https://commons.fjord.host/api/v1/",
+            ),
+            ("commons.fjord.host/", "https://commons.fjord.host/api/v1/"),
+            (
+                "http://commons.fjord.host/",
+                "http://commons.fjord.host/api/v1/",
+            ),
+        ] {
+            assert_eq!(build_base_url(input, &host).unwrap().as_str(), expected);
+            assert_eq!(
+                web_base_url(input, &host).unwrap().unwrap().as_str(),
+                expected.trim_end_matches("api/v1/")
+            );
+        }
     }
 
     #[test]
@@ -498,5 +558,53 @@ generation = "g2"
             .expect("host-scoped env token should avoid store read");
         assert_eq!(resolved.name, "git.example.com");
         assert_eq!(resolved.token.as_deref(), Some("host-env-token"));
+    }
+
+    #[test]
+    fn explicit_url_selects_stored_host_but_overrides_its_transport() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let _no_keychain = EnvRestore::set("FJ_NO_KEYCHAIN", "1");
+        let _host_token = EnvRestore::set(
+            crate::auth::host_env_token_var("commons.fjord.host"),
+            "test-token",
+        );
+        let mut hosts = Hosts::default();
+        hosts.upsert(
+            "commons.fjord.host",
+            Host {
+                web_url: Some("https://commons.fjord.host".into()),
+                ..Default::default()
+            },
+        );
+        for (input, expected) in [
+            ("commons.fjord.host", "https://commons.fjord.host/api/v1/"),
+            (
+                "https://commons.fjord.host",
+                "https://commons.fjord.host/api/v1/",
+            ),
+            (
+                "http://commons.fjord.host",
+                "http://commons.fjord.host/api/v1/",
+            ),
+            (
+                "https://commons.fjord.host/",
+                "https://commons.fjord.host/api/v1/",
+            ),
+            ("commons.fjord.host/", "https://commons.fjord.host/api/v1/"),
+            (
+                "http://commons.fjord.host/",
+                "http://commons.fjord.host/api/v1/",
+            ),
+        ] {
+            let resolved = resolve_with(&hosts, Some(input)).unwrap();
+            assert_eq!(resolved.name, "commons.fjord.host");
+            assert_eq!(resolved.token.as_deref(), Some("test-token"));
+            assert_eq!(
+                build_base_url(&resolved.name, &resolved.host)
+                    .unwrap()
+                    .as_str(),
+                expected
+            );
+        }
     }
 }

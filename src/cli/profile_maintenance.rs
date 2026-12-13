@@ -112,13 +112,16 @@ pub(super) async fn run(
                 Some(t) => t.clone(),
                 None => profiles::token(&host, &profile)?,
             };
-            verify(&host, &config, &token, &profile.user).await?;
+            let mut probe_config = config.clone();
+            crate::config::metadata::apply_transport(hosts, &mut probe_config, explicit)?;
+            verify(&host, &probe_config, &token, &profile.user).await?;
             let proxy = crate::client::proxy_credential_for_host(
                 &host,
-                &config,
+                &probe_config,
                 profiles::generic_env(hosts, &host, Some(&host)),
             )?;
-            let probe = crate::cli::auth_probe::build_probe_client(&host, &config, &token, proxy)?;
+            let probe =
+                crate::cli::auth_probe::build_probe_client(&host, &probe_config, &token, proxy)?;
             let server = crate::cli::auth_probe::probe_server(&probe).await;
             let mut updated = hosts.clone();
             crate::cli::auth_probe::record_server(updated.hosts.get_mut(&host).unwrap(), &server);

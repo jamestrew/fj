@@ -38,29 +38,35 @@ async fn dispatch(cmd: AuthCmd, account: Option<Account>, global: Option<&str>) 
     let selected = canonical.as_deref();
     match cmd.command {
         AuthSub::Login(mut args) if selected.is_some() => {
+            let supplied = args.host.is_some() || global.is_some();
             args.host = args
                 .host
                 .or_else(|| global.map(str::to_string))
                 .or_else(|| hosts.current.clone());
-            login(args, selected.unwrap()).await
+            login(args, selected.unwrap(), supplied).await
         }
         AuthSub::Switch(args) if selected.is_some() => {
-            let profile = profiles::selection(&hosts, &args.host, selected)?
+            let key = crate::config::metadata::input_key(&hosts, &args.host)?
+                .unwrap_or_else(|| args.host.clone());
+            let profile = profiles::selection(&hosts, &key, selected)?
                 .ok_or_else(|| anyhow!("requested account profile is unavailable"))?;
             let mut config = hosts
                 .hosts
-                .get(&args.host)
+                .get(&key)
                 .cloned()
                 .ok_or_else(|| anyhow!("host not configured"))?;
             config.selected_profile = Some(profile.clone());
+            // The supplied URL picks the transport for this check only.
+            let mut probe = config.clone();
+            crate::config::metadata::apply_transport(&hosts, &mut probe, Some(&args.host))?;
             verify(
-                &args.host,
-                &config,
-                &profiles::token(&args.host, &profile)?,
+                &key,
+                &probe,
+                &profiles::token(&key, &profile)?,
                 &profile.user,
             )
             .await?;
-            profiles::switch(&args.host, &profile, &config)?;
+            profiles::switch(&key, &profile, &config)?;
             println!("Default account profile selected [redacted]");
             Ok(())
         }
@@ -148,7 +154,7 @@ async fn dispatch(cmd: AuthCmd, account: Option<Account>, global: Option<&str>) 
         }
     }
 }
-async fn login(mut args: LoginArgs, account: &str) -> Result<()> {
+async fn login(mut args: LoginArgs, account: &str, supplied: bool) -> Result<()> {
     if args.fjord {
         let platform = crate::fjord::normalize_platform_url(
             args.platform_url
@@ -182,7 +188,7 @@ async fn login(mut args: LoginArgs, account: &str) -> Result<()> {
         .ok_or_else(|| anyhow!("profile login requires --host"))?;
     let (name, url) = auth_login::normalize_pat_host(input)?;
     let hosts = Hosts::load()?;
-    let name = crate::config::metadata::existing_key(&hosts, &name)?.unwrap_or(name);
+    let name = crate::config::metadata::input_key(&hosts, input)?.unwrap_or(name);
     let config = hosts.hosts.get(&name).cloned().unwrap_or_else(|| Host {
         web_url: url,
         git_protocol: args.git_protocol.clone(),
@@ -214,7 +220,10 @@ async fn login(mut args: LoginArgs, account: &str) -> Result<()> {
         ));
     }
     let token = auth_login::read_token(&args)?;
-    let user = verify(&name, &config, &token, account).await?;
+    // A URL the user supplied picks the transport for this check only; the stored URL is kept.
+    let mut probe = config.clone();
+    crate::config::metadata::apply_transport(&hosts, &mut probe, supplied.then_some(input))?;
+    let user = verify(&name, &probe, &token, account).await?;
     profiles::store(&name, &user, &token, config)?;
     println!("Saved verified PAT profile [redacted]; legacy credentials retained");
     Ok(())

@@ -76,13 +76,14 @@ pub fn resolve_repo(
     explicit_repo: Option<&str>,
     explicit_host: Option<&str>,
 ) -> Result<RepoContext> {
+    let requested_host = explicit_host;
     // One configuration for the whole command: routing, the client, the browser
     // base and the default host all read this value, so a second terminal's
     // `auth switch` cannot make them disagree (CLS-1264).
     let configured = Hosts::load()?;
     // A pinned slug supplies the repo name; only explicit -R overrides clone routing.
     let stored = explicit_host
-        .map(|h| crate::config::metadata::existing_key(&configured, h))
+        .map(|h| crate::config::metadata::input_key(&configured, h))
         .transpose()?
         .flatten();
     let explicit_host = stored.as_deref().or(explicit_host);
@@ -124,7 +125,7 @@ pub fn resolve_repo(
             }
         })
         .transpose()?;
-    let client = Client::connect_with(&configured, client_host.as_deref())?;
+    let client = connect_target(&configured, requested_host, client_host.as_deref())?;
     let host = client.host().to_string();
     // The browser base comes from the configuration the client connected with.
     let web_base = web_base_url(&host, client.config())?;
@@ -136,6 +137,13 @@ pub fn resolve_repo(
         owner,
         name,
     })
+}
+
+fn connect_target(hosts: &Hosts, explicit: Option<&str>, key: Option<&str>) -> Result<Client> {
+    match explicit {
+        Some(host) => Client::connect_with(hosts, Some(host)),
+        None => Client::connect_key_with(hosts, key),
+    }
 }
 
 pub fn repo_web_url(ctx: &RepoContext, tail: &str) -> Result<String> {
@@ -158,6 +166,23 @@ pub fn repo_web_url(ctx: &RepoContext, tail: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::{resolve_client_host, resolved_repo_slug};
+
+    #[test]
+    fn implicit_target_uses_stored_transport() {
+        let mut hosts = crate::config::hosts::Hosts::default();
+        hosts.hosts.insert(
+            "https://forge.example".into(),
+            crate::config::hosts::Host {
+                web_url: Some("http://forge.example".into()),
+                ..Default::default()
+            },
+        );
+        let client = super::connect_target(&hosts, None, Some("https://forge.example")).unwrap();
+        assert_eq!(
+            client.config().web_url.as_deref(),
+            Some("http://forge.example")
+        );
+    }
 
     #[test]
     fn slug_precedence_flag_beats_pinned_beats_none() {

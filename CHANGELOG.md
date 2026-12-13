@@ -6,6 +6,12 @@ All notable changes will be recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `--host` accepts a bare host or an explicit HTTP or HTTPS URL, with or
+  without a trailing slash. An explicit HTTP URL keeps its scheme instead of
+  producing a malformed HTTPS URL (#352).
+
 ### Added
 
 - `fj pr checks N --watch` waits for every check on the pull request's head commit

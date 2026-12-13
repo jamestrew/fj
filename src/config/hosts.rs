@@ -202,12 +202,14 @@ impl Hosts {
     /// Resolve which hostname to use given an explicit override (e.g. from `--host`).
     pub fn resolve_host<'a>(&'a self, explicit: Option<&'a str>) -> Result<&'a str> {
         if let Some(h) = explicit {
-            if !self.hosts.contains_key(h) {
-                return Err(anyhow!(
-                    "no auth entry for host '{h}'. Run `fj auth login --host {h}` first."
-                ));
-            }
-            return Ok(h);
+            let key = super::metadata::input_key(self, h)?;
+            return key
+                .as_deref()
+                .and_then(|key| self.hosts.get_key_value(key))
+                .map(|(name, _)| name.as_str())
+                .ok_or_else(|| {
+                    anyhow!("no auth entry for host '{h}'. Run `fj auth login --host {h}` first.")
+                });
         }
         if let Some(current) = self.current.as_deref() {
             if self.hosts.contains_key(current) {

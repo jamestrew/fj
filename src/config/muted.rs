@@ -129,7 +129,11 @@ pub fn client_scope(client: &crate::client::Client) -> Result<String> {
 pub fn account_scope(host_flag: Option<&str>) -> Result<String> {
     let hosts = Hosts::load()?;
     let name = host_flag.map_or_else(|| hosts.resolve_host(None), Ok)?;
-    let stored = super::metadata::existing_key(&hosts, name)?;
+    let stored = if host_flag.is_some() {
+        super::metadata::input_key(&hosts, name)?
+    } else {
+        super::metadata::existing_key(&hosts, name)?
+    };
     let name = stored.as_deref().unwrap_or(name);
     let config = super::metadata::resolve(&hosts, name)?;
     scope_key(name, Some(&config))
