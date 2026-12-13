@@ -113,7 +113,7 @@ pub(super) async fn run(
                 None => profiles::token(&host, &profile)?,
             };
             let mut probe_config = config.clone();
-            crate::config::metadata::apply_transport(&mut probe_config, explicit)?;
+            crate::config::metadata::apply_transport(hosts, &mut probe_config, explicit)?;
             verify(&host, &probe_config, &token, &profile.user).await?;
             let proxy = crate::client::proxy_credential_for_host(
                 &host,

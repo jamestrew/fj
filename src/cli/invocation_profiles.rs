@@ -58,7 +58,7 @@ async fn dispatch(cmd: AuthCmd, account: Option<Account>, global: Option<&str>) 
             config.selected_profile = Some(profile.clone());
             // The supplied URL picks the transport for this check only.
             let mut probe = config.clone();
-            crate::config::metadata::apply_transport(&mut probe, Some(&args.host))?;
+            crate::config::metadata::apply_transport(&hosts, &mut probe, Some(&args.host))?;
             verify(
                 &key,
                 &probe,
@@ -222,7 +222,7 @@ async fn login(mut args: LoginArgs, account: &str, supplied: bool) -> Result<()>
     let token = auth_login::read_token(&args)?;
     // A URL the user supplied picks the transport for this check only; the stored URL is kept.
     let mut probe = config.clone();
-    crate::config::metadata::apply_transport(&mut probe, supplied.then_some(input))?;
+    crate::config::metadata::apply_transport(&hosts, &mut probe, supplied.then_some(input))?;
     let user = verify(&name, &probe, &token, account).await?;
     profiles::store(&name, &user, &token, config)?;
     println!("Saved verified PAT profile [redacted]; legacy credentials retained");

@@ -70,6 +70,7 @@ pub(crate) fn resolve_key(hosts: &Hosts, key: Option<&str>) -> Result<ResolvedHo
 }
 
 fn resolve_target(hosts: &Hosts, host_flag: Option<&str>, explicit: bool) -> Result<ResolvedHost> {
+    let is_stored_key = host_flag.is_some_and(|raw| hosts.hosts.contains_key(raw));
     let requested = host_flag
         .filter(|_| explicit)
         .map(crate::config::metadata::host_input)
@@ -91,7 +92,7 @@ fn resolve_target(hosts: &Hosts, host_flag: Option<&str>, explicit: bool) -> Res
             git_protocol: "https".into(),
             ..Default::default()
         });
-        if host_cfg.auth_kind == AuthKind::Pat {
+        if host_cfg.auth_kind == AuthKind::Pat && !is_stored_key {
             if let Some(url) = requested.as_ref().and_then(|(_, url)| url.as_ref()) {
                 host_cfg.web_url = Some(url.clone());
             }

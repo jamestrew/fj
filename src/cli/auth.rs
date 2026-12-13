@@ -363,7 +363,7 @@ async fn refresh(mut args: RefreshArgs, global_host: Option<&str>) -> Result<()>
 
     let allow_generic_env =
         generic_env_allowed_for_resolved_host(&hosts, &host, args.host.as_deref());
-    crate::config::metadata::apply_transport(&mut cfg, args.host.as_deref())?;
+    crate::config::metadata::apply_transport(&hosts, &mut cfg, args.host.as_deref())?;
     let proxy = crate::client::proxy_credential_for_host(&host, &cfg, allow_generic_env)?;
     let probe = build_probe_client(&host, &cfg, &token, proxy)?;
     let me = api::user::current(&probe)
