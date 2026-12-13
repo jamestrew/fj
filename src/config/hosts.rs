@@ -202,7 +202,7 @@ impl Hosts {
     /// Resolve which hostname to use given an explicit override (e.g. from `--host`).
     pub fn resolve_host<'a>(&'a self, explicit: Option<&'a str>) -> Result<&'a str> {
         if let Some(h) = explicit {
-            let key = super::metadata::existing_key(self, h)?;
+            let key = super::metadata::input_key(self, h)?;
             return key
                 .as_deref()
                 .and_then(|key| self.hosts.get_key_value(key))

@@ -83,7 +83,7 @@ pub fn resolve_repo(
     let configured = Hosts::load()?;
     // A pinned slug supplies the repo name; only explicit -R overrides clone routing.
     let stored = explicit_host
-        .map(|h| crate::config::metadata::existing_key(&configured, h))
+        .map(|h| crate::config::metadata::input_key(&configured, h))
         .transpose()?
         .flatten();
     let explicit_host = stored.as_deref().or(explicit_host);

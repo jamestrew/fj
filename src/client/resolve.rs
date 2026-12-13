@@ -65,9 +65,8 @@ pub fn resolve_with(hosts: &Hosts, host_flag: Option<&str>) -> Result<ResolvedHo
     let requested = host_flag
         .map(crate::config::metadata::host_input)
         .transpose()?;
-    let stored = requested
-        .as_ref()
-        .map(|(name, _)| crate::config::metadata::existing_key(hosts, name))
+    let stored = host_flag
+        .map(|input| crate::config::metadata::input_key(hosts, input))
         .transpose()?
         .flatten();
     let host_flag = stored

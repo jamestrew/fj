@@ -1,4 +1,4 @@
-use super::{existing_key, Hosts};
+use super::{existing_key, input_key, Hosts};
 
 fn hosts(keys: &[&str]) -> Hosts {
     let mut hosts = Hosts::default();
@@ -42,7 +42,7 @@ fn url_host_forms_find_the_stored_key() {
         "http://commons.fjord.host/",
     ] {
         assert_eq!(
-            existing_key(&configured, input).unwrap().as_deref(),
+            input_key(&configured, input).unwrap().as_deref(),
             Some("commons.fjord.host")
         );
         assert_eq!(
@@ -51,9 +51,22 @@ fn url_host_forms_find_the_stored_key() {
         );
     }
     assert_eq!(
-        existing_key(&configured, "http://forge.example/Forge/")
+        input_key(&configured, "http://forge.example/Forge/")
             .unwrap()
             .as_deref(),
         Some("forge.example/Forge")
     );
+}
+
+#[test]
+fn stored_url_keys_are_not_rewritten() {
+    let configured = hosts(&["http://127.0.0.1:3000", "https://example.org/mount"]);
+    for key in ["http://127.0.0.1:3000", "https://example.org/mount"] {
+        assert_eq!(
+            existing_key(&configured, key).unwrap().as_deref(),
+            Some(key)
+        );
+        assert_eq!(input_key(&configured, key).unwrap().as_deref(), Some(key));
+        assert_eq!(configured.resolve_host(Some(key)).unwrap(), key);
+    }
 }

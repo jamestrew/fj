@@ -97,8 +97,6 @@ pub fn mute_scope(name: &str, config: Option<&Host>, legacy: String) -> Result<S
 /// authority folds case (older releases stored mixed-case hosts); a mount path
 /// is case-sensitive. Several folded matches are ambiguous and refused.
 pub fn existing_key(hosts: &Hosts, key: &str) -> Result<Option<String>> {
-    let normalized = host_input(key)?.0;
-    let key = normalized.as_str();
     if hosts.hosts.contains_key(key) {
         return Ok(Some(key.to_string()));
     }
@@ -112,6 +110,15 @@ pub fn existing_key(hosts: &Hosts, key: &str) -> Result<Option<String>> {
         (Some(_), Some(_)) => Err(anyhow!("host '{key}' is configured under several casings")),
         (name, _) => Ok(name.cloned()),
     }
+}
+
+/// Resolve a command-line host while preserving full URL keys already on disk.
+pub fn input_key(hosts: &Hosts, input: &str) -> Result<Option<String>> {
+    if let Some(key) = existing_key(hosts, input)? {
+        return Ok(Some(key));
+    }
+    let (normalized, _) = host_input(input)?;
+    existing_key(hosts, &normalized)
 }
 
 /// Resolve an inferred clone host using only the selected account's destination.
