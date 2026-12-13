@@ -45,22 +45,27 @@ async fn dispatch(cmd: AuthCmd, account: Option<Account>, global: Option<&str>) 
             login(args, selected.unwrap()).await
         }
         AuthSub::Switch(args) if selected.is_some() => {
-            let profile = profiles::selection(&hosts, &args.host, selected)?
+            let key = crate::config::metadata::input_key(&hosts, &args.host)?
+                .unwrap_or_else(|| args.host.clone());
+            let profile = profiles::selection(&hosts, &key, selected)?
                 .ok_or_else(|| anyhow!("requested account profile is unavailable"))?;
             let mut config = hosts
                 .hosts
-                .get(&args.host)
+                .get(&key)
                 .cloned()
                 .ok_or_else(|| anyhow!("host not configured"))?;
             config.selected_profile = Some(profile.clone());
+            // The supplied URL picks the transport for this check only.
+            let mut probe = config.clone();
+            crate::config::metadata::apply_transport(&mut probe, Some(&args.host))?;
             verify(
-                &args.host,
-                &config,
-                &profiles::token(&args.host, &profile)?,
+                &key,
+                &probe,
+                &profiles::token(&key, &profile)?,
                 &profile.user,
             )
             .await?;
-            profiles::switch(&args.host, &profile, &config)?;
+            profiles::switch(&key, &profile, &config)?;
             println!("Default account profile selected [redacted]");
             Ok(())
         }

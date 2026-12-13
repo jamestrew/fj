@@ -65,5 +65,29 @@ async fn named_login_uses_explicit_url_without_changing_stored_transport() {
             hosts[key.as_str()]["web_url"].as_str(),
             Some(stored_url.as_str())
         );
+
+        let switch = |host: &str| {
+            let args = ["--account", "qa-a", "auth", "switch", host]
+                .map(String::from)
+                .to_vec();
+            let dir = dir.path().to_path_buf();
+            async move {
+                let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                call(&dir, &args).await
+            }
+        };
+        assert!(!switch(&host).await.status.success());
+        let switched = switch(&input_url).await;
+        assert!(
+            switched.status.success(),
+            "{}",
+            String::from_utf8_lossy(&switched.stderr)
+        );
+        let saved: toml::Value = std::fs::read_to_string(&file).unwrap().parse().unwrap();
+        assert_eq!(saved["hosts"].as_table().unwrap().len(), 1);
+        assert_eq!(
+            saved["hosts"][key.as_str()]["web_url"].as_str(),
+            Some(stored_url.as_str())
+        );
     }
 }
