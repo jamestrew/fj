@@ -62,16 +62,30 @@ pub fn resolve(host_flag: Option<&str>) -> Result<ResolvedHost> {
 /// that routes, connects and renders from one `Hosts` value cannot see a
 /// second terminal's `auth switch` half way through (CLS-1264).
 pub fn resolve_with(hosts: &Hosts, host_flag: Option<&str>) -> Result<ResolvedHost> {
+    resolve_target(hosts, host_flag, true)
+}
+
+pub(crate) fn resolve_key(hosts: &Hosts, key: Option<&str>) -> Result<ResolvedHost> {
+    resolve_target(hosts, key, false)
+}
+
+fn resolve_target(hosts: &Hosts, host_flag: Option<&str>, explicit: bool) -> Result<ResolvedHost> {
     let requested = host_flag
+        .filter(|_| explicit)
         .map(crate::config::metadata::host_input)
         .transpose()?;
     let stored = host_flag
+        .filter(|_| explicit)
         .map(|input| crate::config::metadata::input_key(hosts, input))
         .transpose()?
         .flatten();
-    let host_flag = stored
-        .as_deref()
-        .or_else(|| requested.as_ref().map(|(name, _)| name.as_str()));
+    let host_flag = if explicit {
+        stored
+            .as_deref()
+            .or_else(|| requested.as_ref().map(|(name, _)| name.as_str()))
+    } else {
+        host_flag
+    };
     let (name, mut host_cfg) = if let Some(name) = host_flag {
         let mut host_cfg = hosts.hosts.get(name).cloned().unwrap_or_else(|| Host {
             git_protocol: "https".into(),

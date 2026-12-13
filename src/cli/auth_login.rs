@@ -111,17 +111,13 @@ async fn login_pat(args: LoginArgs) -> Result<()> {
 
     // Verify before persisting: never store a token we can't actually use.
     let mut hosts = Hosts::load()?;
-    let mut host = pat_host_entry(
-        hosts.hosts.get(&hostname),
-        None,
-        git_protocol,
-        web_url.clone(),
-    );
+    let (mut host, verification_host) =
+        pat_login_hosts(hosts.hosts.get(&hostname), git_protocol, web_url);
     // A reverse proxy configured with `fj auth proxy` before this login has
     // to be answered for the verification request to reach the forge at all.
     let allow_generic_env = hosts.current.as_deref().is_none_or(|c| c == hostname);
     let proxy = crate::client::proxy_credential_for_host(&hostname, &host, allow_generic_env)?;
-    let probe_client = build_probe_client(&hostname, &host, &token, proxy)?;
+    let probe_client = build_probe_client(&hostname, &verification_host, &token, proxy)?;
     let me = api::user::current(&probe_client)
         .await
         .context("verifying token against /api/v1/user")?;
@@ -149,6 +145,20 @@ async fn login_pat(args: LoginArgs) -> Result<()> {
         output::dim(&server_label(&server))
     );
     Ok(())
+}
+
+fn pat_login_hosts(
+    existing: Option<&Host>,
+    git_protocol: String,
+    web_url: Option<String>,
+) -> (Host, Host) {
+    let stored_url = existing.map_or_else(|| web_url.clone(), |h| h.web_url.clone());
+    let host = pat_host_entry(existing, None, git_protocol, stored_url);
+    let mut verification = host.clone();
+    if web_url.is_some() {
+        verification.web_url = web_url;
+    }
+    (host, verification)
 }
 
 /// The hosts.toml entry a PAT login writes. Carries over an existing PAT
@@ -1142,6 +1152,21 @@ mod tests {
             }),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn pat_login_keeps_existing_url_for_persistence() {
+        let existing = Host {
+            web_url: Some("https://forge.example".into()),
+            ..Default::default()
+        };
+        let (stored, probe) = pat_login_hosts(
+            Some(&existing),
+            "https".into(),
+            Some("http://forge.example".into()),
+        );
+        assert_eq!(stored.web_url.as_deref(), Some("https://forge.example"));
+        assert_eq!(probe.web_url.as_deref(), Some("http://forge.example"));
     }
 
     #[test]

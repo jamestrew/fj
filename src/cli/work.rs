@@ -372,7 +372,13 @@ async fn gather(repo_flag: Option<&str>, host_flag: Option<&str>) -> Result<Work
     let mut checks = None;
     let mut api_reachable = false;
     if let (Some(owner), Some(name)) = (id.owner.as_deref(), id.name.as_deref()) {
-        if let Ok(client) = Client::connect(host_flag.or(target.key.as_deref())) {
+        let client = match host_flag {
+            Some(host) => Client::connect(Some(host)),
+            None => {
+                Hosts::load().and_then(|hosts| connect_target_key(&hosts, target.key.as_deref()))
+            }
+        };
+        if let Ok(client) = client {
             if let Ok(repo) = api::repo::get(&client, owner, name).await {
                 api_reachable = true;
                 default_branch = Some(repo.default_branch);
@@ -410,6 +416,10 @@ async fn gather(repo_flag: Option<&str>, host_flag: Option<&str>) -> Result<Work
         stack,
         api_reachable,
     })
+}
+
+fn connect_target_key(hosts: &Hosts, key: Option<&str>) -> Result<Client> {
+    Client::connect_key_with(hosts, key)
 }
 
 /// Build the persisted session snapshot from a live context. `now` is the
@@ -756,6 +766,23 @@ mod tests {
     use super::*;
     use crate::cli::{Cli, Command};
     use clap::{CommandFactory, Parser};
+
+    #[test]
+    fn implicit_target_uses_stored_transport() {
+        let mut hosts = Hosts::default();
+        hosts.hosts.insert(
+            "http://forge.example".into(),
+            Host {
+                web_url: Some("https://forge.example".into()),
+                ..Default::default()
+            },
+        );
+        let client = connect_target_key(&hosts, Some("http://forge.example")).unwrap();
+        assert_eq!(
+            client.config().web_url.as_deref(),
+            Some("https://forge.example")
+        );
+    }
 
     #[test]
     fn work_subtree_is_internally_consistent() {
